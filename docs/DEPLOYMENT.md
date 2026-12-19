@@ -91,7 +91,7 @@ same way.
 
 ### 4.1 Migrations
 
-`supabase/migrations/` holds 15 files that create every table, row-level security rule, trigger, database function and the
+`supabase/migrations/` holds 14 files that create every table, row-level security rule, trigger, database function and the
 storage buckets. Apply them in order with:
 
 ```bash
@@ -137,7 +137,7 @@ these parts touch Supabase-managed schemas and must be confirmed after `supabase
 Run this in the SQL Editor. Every line should show the expected value:
 
 ```sql
--- 15 migrations recorded
+-- 14 migrations recorded
 select count(*) as migrations from supabase_migrations.schema_migrations;
 -- the two auth triggers exist (expect 2 rows)
 select tgname from pg_trigger where tgrelid = 'auth.users'::regclass and not tgisinternal;
