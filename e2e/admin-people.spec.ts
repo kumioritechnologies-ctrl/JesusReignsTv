@@ -387,6 +387,14 @@ test('newsletter: list and search, unsubscribe through the UI (no staff re-subsc
   // Visitors subscribe through the public RPC.
   expect((await rest('rpc/subscribe_newsletter', { method: 'POST', body: { email: emails[0], full_name: `@Evil ${w}` } })).status).toBeLessThan(300);
   expect((await rest('rpc/subscribe_newsletter', { method: 'POST', body: { email: emails[1], full_name: `Plain ${w}` } })).status).toBeLessThan(300);
+  // Double opt-in: each owner confirms with the token from their confirmation email.
+  for (const e of emails) {
+    const sent = await queryOne<{ token: string }>(
+      `select payload ->> 'confirm_token' as token from public.email_outbox where template_key = 'newsletter_confirm' and recipient_email = $1`,
+      [e],
+    );
+    expect((await rest<string>('rpc/confirm_newsletter', { method: 'POST', body: { token: sent!.token } })).body).toBe('confirmed');
+  }
   const user = await signInAs(page, cleanup, 'ministry_admin');
 
   await page.goto('/admin/newsletter');

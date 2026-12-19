@@ -1,6 +1,6 @@
 /**
- * Newsletter subscribe → welcome email → unsubscribe through the emailed token link, and the
- * contact form reaching the admin contact inbox.
+ * Newsletter subscribe → confirmation email (double opt-in) → welcome email → unsubscribe through
+ * the emailed token link → subscribe again, and the contact form reaching the admin contact inbox.
  */
 import { test, expect, attachConsoleGuard } from './support/console';
 import { Cleanup, deleteWhere, queryOne, uniqueEmail, waitFor } from './support/db';
@@ -20,6 +20,7 @@ interface SubscriberRow {
   consent_at: Date | null;
   unsubscribe_token: string;
   unsubscribed_at: Date | null;
+  confirmed_at: Date | null;
 }
 
 const subscriber = (email: string) =>
@@ -29,10 +30,11 @@ test.describe('newsletter', () => {
   const cleanup = new Cleanup();
   test.afterAll(() => cleanup.run());
 
-  test('subscribe on the homepage, receive the welcome email, unsubscribe with its link @mobile', async ({ page, baseURL }, testInfo) => {
+  test('subscribe on the homepage, confirm with the emailed link, unsubscribe, then subscribe again @mobile', async ({ page, baseURL }, testInfo) => {
     const email = uniqueEmail('mc-newsletter');
     cleanupMailFor(cleanup, email);
     cleanup.add(() => deleteWhere('newsletter_subscribers', 'email', [email]));
+    const CONFIRM_SUBJECT = 'Confirm your subscription to Jesus Reigns TV updates';
 
     await page.goto('/#newsletter');
     const section = page.locator('#newsletter');
@@ -44,12 +46,49 @@ test.describe('newsletter', () => {
     expect(await subscriber(email)).toBeUndefined();
     await section.getByLabel(/Yes, send me ministry updates by email/).check();
     await section.getByRole('button', { name: 'Subscribe to updates' }).click();
-    await expect(section.getByText(/Thank you for subscribing\. A welcome email is on its way/)).toBeVisible();
+    await expect(section.getByText(/One more step: we have sent a confirmation email/)).toBeVisible();
     if (testInfo.project.name === 'mobile') await expectNoHorizontalOverflow(page);
 
-    const sub = await waitFor(() => subscriber(email), { message: 'newsletter_subscribers row' });
-    expect(sub).toMatchObject({ status: 'subscribed', full_name: 'Nala Newsletter', source: 'website-home', unsubscribed_at: null });
+    // Double opt-in: the address is stored unconfirmed and is sent the confirmation link only.
+    const pending = await waitFor(() => subscriber(email), { message: 'newsletter_subscribers row' });
+    expect(pending).toMatchObject({ status: 'pending', full_name: 'Nala Newsletter', source: 'website-home', unsubscribed_at: null, confirmed_at: null });
+    const queuedConfirm = await waitForOutbox('newsletter_confirm', email);
+    const token = String(queuedConfirm.payload.confirm_token);
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    // Only a hash of the token is stored with the subscription.
+    const stored = await queryOne<{ token_hash: string; expires_at: Date; used_at: Date | null }>(
+      'select token_hash, expires_at, used_at from public.newsletter_confirmations where subscriber_id = $1',
+      [pending.id],
+    );
+    expect(stored!.token_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(stored!.token_hash).not.toBe(token);
+    expect(stored!.used_at).toBeNull();
+    const hours = (stored!.expires_at.getTime() - Date.now()) / 3_600_000;
+    expect(hours).toBeGreaterThan(47);
+    expect(hours).toBeLessThan(49);
+
+    await runEmailWorker();
+    const sentConfirm = await waitForOutbox('newsletter_confirm', email, { status: 'sent' });
+    expect(sentConfirm.payload).not.toHaveProperty('confirm_token'); // removed once the email has gone
+    expect(await outboxRows(email, 'newsletter_welcome')).toHaveLength(0);
+    const confirmMail = await waitForEmail(email, (m) => m.Subject === CONFIRM_SUBJECT);
+    const confirmLink = findLink(confirmMail, '/newsletter/confirm?token=');
+    expect(confirmLink).toBe(`${baseURL}/newsletter/confirm?token=${token}`);
+    expect(confirmMail.headers['list-unsubscribe']).toBeUndefined(); // not a mailing-list email yet
+
+    // Opening the link alone changes nothing (mail scanners open links); pressing the button confirms.
+    await page.goto(confirmLink);
+    await expect(page.locator('main h1')).toHaveText('Confirm your subscription');
+    await expect(page.locator('meta[name="robots"]')).toHaveAttribute('content', /noindex/);
+    expect((await subscriber(email))!.status).toBe('pending');
+    if (testInfo.project.name === 'mobile') await expectNoHorizontalOverflow(page);
+    await expectNoSeriousA11yViolations(page);
+    await page.getByRole('button', { name: 'Confirm my subscription' }).click();
+    await expect(page.locator('main h1')).toHaveText('Your subscription is confirmed');
+    const sub = (await subscriber(email))!;
+    expect(sub).toMatchObject({ status: 'subscribed', unsubscribed_at: null });
     expect(sub.consent_at).toBeInstanceOf(Date);
+    expect(sub.confirmed_at).toBeInstanceOf(Date);
 
     // Welcome email, with a visible unsubscribe link and the one-click headers.
     const queued = await waitForOutbox('newsletter_welcome', email);
@@ -78,16 +117,40 @@ test.describe('newsletter', () => {
     await page.getByRole('button', { name: 'Unsubscribe' }).click();
     await expect(page.locator('main h1')).toHaveText('You are not subscribed');
 
-    // A visitor re-submitting the address cannot override the opt-out, and no email is queued.
-    await page.goto('/#newsletter');
+    // The used confirmation link cannot bring them back.
+    await page.goto(confirmLink);
+    await page.getByRole('button', { name: 'Confirm my subscription' }).click();
+    await expect(page.locator('main h1')).toHaveText('This confirmation link has expired');
+    expect((await subscriber(email))!.status).toBe('unsubscribed');
+
+    // Subscribing again is self-service, but only the owner of the address can finish it:
+    // the form alone does not override the opt-out, it emails a new confirmation link.
+    await page.getByRole('link', { name: 'Subscribe again' }).click();
+    await expect(page).toHaveURL(/\/#newsletter$/);
     await section.getByLabel('Email address').fill(email);
     await section.getByLabel(/Yes, send me ministry updates by email/).check();
     await section.getByRole('button', { name: 'Subscribe to updates' }).click();
-    await expect(section.getByText(/Thank you for subscribing/)).toBeVisible();
+    await expect(section.getByText(/One more step: we have sent a confirmation email/)).toBeVisible();
     expect((await subscriber(email))!.status).toBe('unsubscribed');
     expect(await outboxRows(email, 'newsletter_welcome')).toHaveLength(1);
-    // Nobody can read the list anonymously.
+    const again = await waitForOutbox('newsletter_confirm', email, { status: 'pending' });
+    const token2 = String(again.payload.confirm_token);
+    expect(token2).not.toBe(token);
+    await runEmailWorker();
+    await waitForOutbox('newsletter_confirm', email, { status: 'sent' });
+    const mail2 = await waitForEmail(email, (m) => m.Subject === CONFIRM_SUBJECT && (m.Text ?? '').includes(token2));
+    await page.goto(findLink(mail2, '/newsletter/confirm?token='));
+    await page.getByRole('button', { name: 'Confirm my subscription' }).click();
+    await expect(page.locator('main h1')).toHaveText('Your subscription is confirmed');
+    expect(await subscriber(email)).toMatchObject({ status: 'subscribed', unsubscribed_at: null });
+
+    // A broken link explains itself and offers a way forward.
+    await page.goto('/newsletter/confirm?token=not-a-token');
+    await expect(page.locator('main h1')).toHaveText('This confirmation link does not work');
+    await expect(page.getByRole('link', { name: 'Subscribe again' })).toBeVisible();
+    // Nobody can read the list, or confirm for someone else, anonymously.
     expect((await rest(`newsletter_subscribers?email=eq.${encodeURIComponent(email)}&select=id`)).status).toBe(401);
+    expect((await rest('newsletter_confirmations?select=token_hash')).status).toBe(401);
   });
 });
 

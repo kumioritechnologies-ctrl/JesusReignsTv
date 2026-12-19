@@ -47,12 +47,14 @@ Code fixes are in `supabase/migrations/20261219090000_security_audit_data_fixes.
 
 ### Recommended follow-ups (product decisions)
 
-- **Newsletter double opt-in (POPIA).** New addresses are still single opt-in: anyone can subscribe any address, and
-  the person gets one welcome email with an unsubscribe link. An address that unsubscribed can now be re-subscribed
-  only by its owner while signed in; a visitor without an account who unsubscribed and wants back in has no
-  self-service path (they can contact the ministry, or sign up). The full fix is a `pending` status with an emailed
-  confirmation token (`confirm_newsletter(token)` stamps `consent_at`), which needs a new email template and a
-  confirmation page/route.
+- **Newsletter double opt-in (POPIA): done** (`20261220110001_newsletter_double_opt_in.sql`). A new address is stored as
+  `pending` and receives only a confirmation email; `confirm_newsletter(token)` subscribes it and stamps `consent_at` and
+  `confirmed_at`. The token is 256 random bits, stored only as a SHA-256 hash in `newsletter_confirmations` (no client
+  access), expires after 48 hours and works once; at most one link is issued per address per 10 minutes and the worker sends
+  at most 3 confirmation emails per address per day. An unsubscribed address comes back the same way: the form emails a new
+  link and the row stays `unsubscribed` until its owner uses it, so a stranger still cannot override an opt-out. No client,
+  staff included, can set `subscribed` directly. Remaining decision: people subscribed before this change were not asked to
+  re-confirm.
 - **Event registration confirmation for guests.** The complete fix for seat squatting is to hold guest registrations
   as unconfirmed (not counted toward capacity) until the emailed link is clicked, and expire unconfirmed ones. That
   needs a new status, a confirmation route and a scheduled expiry job. Until then, edge rate limits (above) and
@@ -144,11 +146,12 @@ PayFast resends), and rate limits would count a proxy address instead of the cal
 - The in-function checkout limit (10 per IP / 5 per email per 10 minutes) bounds one address; a botnet with many IPs
   and invented emails is not bounded by it. Put a bot challenge (Cloudflare Turnstile) in front of anonymous
   checkouts if abuse appears; that needs a front-end widget and a server-side token check in `create-checkout`.
-- **Retention of abandoned checkouts (recommended job, POPIA minimisation):** `pending` donations and subscriptions
-  that never received a notification keep the donor's name, email and phone. Schedule (pg_cron, run once in the SQL
-  editor) a daily job that deletes donations with `status = 'pending'`, `provider_payment_id is null`, no
-  `payment_events` row and `created_at < now() - interval '30 days'`, and subscriptions with `status = 'pending'`,
-  `started_at is null` and no remaining donation. Confirm the retention period with finance first, and check that
+- **Retention of abandoned checkouts (recommended job, POPIA minimisation):** checkouts nobody paid are closed by
+  the reconcile job after 7 days (`status = 'cancelled'`, `abandoned_at` set; docs/PAYMENTS.md §6.2) but still keep
+  the donor's name, email and phone. Schedule (pg_cron, run once in the SQL editor) a daily job that deletes
+  donations with `status = 'cancelled'`, `abandoned_at < now() - interval '30 days'`, `provider_payment_id is null`
+  and no `payment_events` row, and subscriptions with `status = 'cancelled'`, `abandoned_at` set, `started_at is null`
+  and no remaining donation. Confirm the retention period with finance first, and check that
   the `donations_lifecycle` trigger allows the delete.
 - `rejected:%` rows in `payment_events` are now only signed ones, one per distinct body. Old `rejected:<uuid>` rows
   from before this change can be deleted once finance no longer needs them.
@@ -209,9 +212,152 @@ host help it:
 `vite.config.ts` now emits `vendor-react`, `vendor-supabase` and `vendor-query` chunks. They are content-hashed and
 covered by the existing `/assets/*  Cache-Control: public, max-age=31536000, immutable` rule; nothing else is needed.
 
-### Text size at 200 % in the desktop header (ux-a11y-perf-11, partly open)
+### Text size at 200 % in the desktop header (ux-a11y-perf-11, fixed)
 
-Page content now reflows at 320 px and at 200 % text size. The desktop header navigation still overflows horizontally
-when the root font size is doubled at 1280 px, because the header switches between the phone menu and the full
-navigation on a pixel breakpoint (`xl`, 1280 px). Moving that switch to an `em`-based breakpoint (so a larger default
-font size shows the phone menu) is a design change to `SiteHeader.tsx` and `tailwind.config.ts` that was not made here.
+Page content reflows at 320 px and at 200 % text size. The header used to overflow when the root font size was doubled
+at 1280 px, because it chose between the menu button and the full navigation on a pixel breakpoint alone. `SiteHeader.tsx`
+now also measures whether the logo, the links and the buttons fit in the row (on resize, on font load and when the text
+size changes) and shows the menu button whenever they do not, at any width. `e2e/admin-platform.spec.ts` checks 1280 px
+at 200 % (visitor) and 150 % (signed-in staff).
+
+## Payments operations (guest links, guest gifts, payment notifications)
+
+- **Guest "stop my regular gift" link** (docs/PAYMENTS.md §4.1). The token is an HMAC-SHA256 over a fixed purpose, the
+  subscription id and an expiry, keyed with the edge-function secret `GUEST_LINK_SECRET` (never in the frontend). It is
+  verified in `guest-subscription` with a constant-time comparison before anything is read; every failure before that is
+  the same `404`. The function is POST-only, answers with amount, currency, frequency and status only, refuses gifts
+  that belong to an account, and can do exactly one thing: stop that gift. The token travels in the URL fragment and is
+  removed from the address bar on load. Residual risk: possession of the email is the credential. Add the function to
+  the edge rate limits: `POST /functions/v1/guest-subscription`, 20 per minute per IP.
+- **Guest gifts → account** (`link_guest_gifts`). SECURITY DEFINER, fixed empty `search_path`, executable by
+  `service_role` only, and run by triggers on `auth.users`. It reads the address and `email_confirmed_at` from
+  `auth.users` itself and does nothing for an unconfirmed or anonymous user, so it cannot be pointed at an address the
+  account has not proved it owns. It depends on Supabase Auth "Confirm email" being ON (and on any future social
+  login only reporting verified addresses). A failure inside it is logged as a warning and never blocks sign-up.
+- **Payment notifications screen.** `payment_events` stays read-only for finance roles through RLS and unwritable for
+  every client. Retry and "mark as handled" go through `admin-finance` (role checked on every call); the handled
+  columns record who and when. The alert email carries event ids and the technical reason only, never giver details.
+
+## Email and community additions (2026-12-20 migrations)
+
+- **Ministry updates (bulk email).** Only `super_admin` and `ministry_admin` can count recipients or send
+  (`can_send_updates()` is checked inside `count_ministry_update_recipients` and `send_ministry_update`, both
+  `SECURITY DEFINER` with an empty `search_path`; the admin route guard is only a convenience). `ministry_updates` has RLS
+  with read access for those two roles and no client writes; every send is written to `audit_log` with the sender. The
+  address list is never returned to a browser (`ministry_update_recipients` is `service_role` only). The sender must confirm
+  the exact recipient count: the server refuses if it changed. Subject and body are plain text; the subject cannot contain
+  control characters (no header injection) and the body is HTML-escaped by the shared email layout.
+- **Unsubscribe tokens for members and partners** live in `email_list_tokens` (RLS on, no client access).
+  `unsubscribe_email_list(token, list)` is callable by anyone holding the token and can only switch a preference **off**.
+- **Event change notices.** `event_change_notices` is readable by event staff only and written only by the trigger.
+  Registrant emails are queued inside the database, so they cannot be skipped or forged from the client.
+- **Retention.** `purge_email_outbox` and `purge_unconfirmed_newsletter` are `service_role` only, enforce minimum periods,
+  and are reached through `POST /process-email-outbox/maintenance`, which requires the cron secret.
+
+## Admin and platform additions (2026-12-20 migrations)
+
+- **Staff invitations.** Only the `admin-invite-staff` edge function can invite: it checks the caller's `super_admin` role
+  in the database on every call, uses the Auth admin API with the service role key (never in the browser), and records the
+  invitation through `record_staff_invitation` (SECURITY DEFINER, fixed `search_path`, executable by `service_role` only),
+  which checks the role again, grants the optional staff role with `granted_by` set, and writes the audit entry with the real
+  inviter. `staff_invitations` has RLS on: super administrators can read it, nobody can write it from the browser.
+- **No takeover through an invitation.** An address that already has a confirmed account is refused (grant the role on the
+  Staff roles screen instead). An address someone registered but never confirmed is also refused, so an invitation cannot
+  confirm an account whose password another person chose. No password is ever set or sent by staff: the invited person
+  chooses it on `/invitation` after opening the single-use link, and agrees to the privacy policy there.
+- **A role granted with an invitation exists before the person accepts**, but cannot be used until they open the link (the
+  account has no password and is unconfirmed). Removing the role under Current staff takes the access back; the pending
+  invitation link then only creates an ordinary member account.
+- **Public announcements.** The home page reads `announcements` with the anon key. RLS returns a visitor only rows with
+  audience `public` that are published and inside their window; member and partner announcements never leave the database
+  for a visitor (asserted in `supabase/tests/sql/10_admin_platform.sql` and `e2e/admin-platform.spec.ts`).
+- **Sitemap function.** `verify_jwt` is off because crawlers carry no token. It reads only what the anon key can read, accepts
+  GET/HEAD only, and a rebuild inside its ten-minute reuse window can be forced only with the service role key.
+- **Search defaults.** The default description and share image are ordinary `site_content` (`site.seo`), editable by
+  content staff only; the image must be an `https://` address and the description is cut at 300 characters.
+
+## Abuse protection (migration 20261220130000)
+
+Code: `supabase/migrations/20261220130000_abuse_protection.sql`, `supabase/functions/captcha-pass/`, `src/lib/captcha/`,
+the six public forms and the auth forms, `public/_headers`. Tests: `supabase/tests/sql/11_abuse_protection.sql`,
+`supabase/functions/captcha-pass/verify_test.ts`, `src/lib/captcha/*.test.*`, `src/features/member/captchaForms.test.tsx`,
+`src/features/site/components/captchaForms.test.tsx`, `e2e/abuse-protection.spec.ts`.
+
+### Flood limits in the database (always on)
+
+Every public submission passes through `public.submission_guard` (a trigger on `prayer_requests`, `contact_submissions`,
+`testimonies`, `partnership_offers` and `event_registrations`, and a call inside `subscribe_newsletter`). It does not matter
+which client sent the row. The limits are rows in `public.submission_limits`, which only a super administrator can read or
+change (SQL editor; there is no admin screen). **No limit uses the caller's IP address or any request header**: the keys
+are the address typed on the form, the signed-in account, the event, and the form as a whole.
+
+| Form | One sender (address or account) | Everyone without a confirmed account, together |
+|---|---|---|
+| Prayer request | 5 per 24 hours | 120 per hour |
+| Contact message | 5 per 24 hours | 60 per hour |
+| Testimony | 3 per 24 hours | 40 per hour |
+| Partnership offer | 3 per 24 hours | 40 per hour |
+| Event registration | 10 per 24 hours | 300 per hour, and 60 guest registrations per event per hour |
+| Newsletter sign-up | one confirmation link per 10 minutes (existing rule) | 200 unconfirmed sign-ups per hour |
+
+- **Exempt:** staff (any role), the service role and the database owner. Staff can always record a phoned-in request.
+- **Signed-in members with a confirmed address** are subject only to the per-sender limit. The whole-form limits and the
+  guest limits do not apply to them, so a flood of invented addresses cannot lock members out. The refusal tells a visitor
+  to try later or sign in.
+- A prayer request or testimony sent with no address and no account has no sender to count; only the whole-form limit
+  applies to it.
+- Refusals are `PT429` (HTTP 429) with `details` = `rate_limited:sender | overall | event | guest_places | guest_events`.
+  The forms turn these into plain sentences (`src/lib/captcha/errors.ts`) and keep what the person typed.
+- The whole-form limits are a circuit breaker, not a precise control: someone sending many invented addresses can still
+  use up an hour's allowance for visitors who are not signed in. That is the trade against unlimited rows and unlimited
+  acknowledgement emails to strangers. The numbers are a starting point; watch real traffic and adjust the rows, e.g.
+  `update public.submission_limits set overall_max = 300 where form = 'prayer_request';`
+- The edge rate limits per IP listed earlier in this file are still recommended: these database limits bound the damage,
+  they do not make scripted requests cost anything.
+
+### Guest event places (partial fix for `sec-data-event-registration-squatting`)
+
+Guest registrations (no confirmed account) still count toward capacity at once. What changed, without needing email:
+
+- **Per event:** guests together may newly take at most `greatest(10, 50% of capacity)` places in any hour
+  (`guest_hold_min_places`, `guest_hold_capacity_percent`, `per_event_window`). Above that a guest is refused with a
+  message to try later or sign in; members with a confirmed address still register and can use the remaining places.
+  A script can therefore no longer fill a large event in seconds, and members keep access to the other half for the first
+  hour. Waiting-list places are not counted. Events with a capacity of 10 or less are not slowed by this rule.
+- **Per address:** a guest address can be registered for at most 3 upcoming events at a time (`guest_open_events_max`)
+  and can make 10 registrations in 24 hours.
+- **Still open (needs email):** a patient script can still take half of a large event per hour with invented addresses.
+  The complete fix remains the one described above under "Event registration confirmation for guests": hold guest places
+  as unconfirmed until the emailed link is used, do not count them toward capacity, and expire them. That needs a new
+  status, a confirmation email and route, and a scheduled expiry job; it was not built because it depends on a working
+  email provider and scheduler, neither of which exists yet (KNOWN-LIMITATIONS.md §3, §5).
+
+### CAPTCHA (Cloudflare Turnstile), off by default
+
+Nothing is shown, and no third-party script is requested, unless the website is built with `VITE_TURNSTILE_SITE_KEY`.
+
+- **Auth forms** (sign-up, sign-in, password reset request, "send the confirmation email again", and the current-password
+  check in Account settings): the token is passed as `captchaToken`, which Supabase Auth verifies itself once CAPTCHA
+  protection is enabled in the Auth settings with the Turnstile secret key.
+- **Public forms** (prayer request on the homepage and on /prayer, contact, guest event registration, newsletter,
+  partnership offer, testimony), for visitors who are not signed in: the browser sends the token and the submission to the
+  edge function `captcha-pass`. The function verifies the token with Turnstile using `TURNSTILE_SECRET_KEY` and only then
+  records a pass (`public.captcha_passes`): a SHA-256 hash over the form, the address, the event and the text, valid once,
+  for 10 minutes. The form is then sent as usual. When the form's `require_captcha` switch is on, `submission_guard`
+  accepts the row only if a matching unused pass exists (`PT403`, `details = captcha_required` otherwise). A pass cannot
+  be collected for one message and spent on another, and calling the function without a genuine token writes nothing.
+  No custom request header is involved. The table holds no personal data and has no client access.
+- **The switch is in the database, not the browser.** Showing the widget proves nothing by itself; the check is only
+  enforced once `require_captcha` is true for a form. Turn it on only after the site key, the secret key and the function
+  are deployed (DEPLOYMENT.md §13), otherwise visitors who are not signed in cannot send that form.
+- Signed-in members with a confirmed address and staff are not asked.
+- Fails closed: if Turnstile cannot be reached or the secret is wrong, the function answers 503, no pass is issued, and
+  the form says the check is unavailable. With `require_captcha` on, visitors who are not signed in then cannot send that
+  form until it recovers (members still can).
+- **CSP:** `public/_headers` now allows `https://challenges.cloudflare.com` in `script-src` and `frame-src`, which is all
+  Turnstile needs. It is the only third-party script origin. If the ministry decides never to use the CAPTCHA, remove
+  both entries again. The policy copied earlier in this file predates this change; `public/_headers` is the current one.
+- **Not verified:** the real Turnstile widget and Cloudflare's verification endpoint were never reached from the build
+  environment, and Supabase Auth CAPTCHA was never switched on (the local auth server has it off). The tests use a
+  stand-in for Cloudflare's script and a fake HTTP client. Check the whole path once on staging (DEPLOYMENT.md §13).
+- `create-checkout` (giving) is not behind the CAPTCHA; it keeps its own rate limit.

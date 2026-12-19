@@ -103,6 +103,41 @@ export type Database = {
         }
         Relationships: []
       }
+      captcha_passes: {
+        Row: {
+          created_at: string
+          expires_at: string
+          form: string
+          id: string
+          subject_hash: string
+          used_at: string | null
+        }
+        Insert: {
+          created_at?: string
+          expires_at: string
+          form: string
+          id?: string
+          subject_hash: string
+          used_at?: string | null
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          form?: string
+          id?: string
+          subject_hash?: string
+          used_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "captcha_passes_form_fkey"
+            columns: ["form"]
+            isOneToOne: false
+            referencedRelation: "submission_limits"
+            referencedColumns: ["form"]
+          },
+        ]
+      }
       checkout_attempts: {
         Row: {
           attempted_at: string
@@ -171,6 +206,7 @@ export type Database = {
       }
       donations: {
         Row: {
+          abandoned_at: string | null
           amount_cents: number
           created_at: string
           currency: string
@@ -203,6 +239,7 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          abandoned_at?: string | null
           amount_cents: number
           created_at?: string
           currency?: string
@@ -235,6 +272,7 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          abandoned_at?: string | null
           amount_cents?: number
           created_at?: string
           currency?: string
@@ -293,6 +331,35 @@ export type Database = {
             columns: ["subscription_id"]
             isOneToOne: false
             referencedRelation: "subscriptions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      email_list_tokens: {
+        Row: {
+          created_at: string
+          partner_id: string | null
+          token: string
+          user_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          partner_id?: string | null
+          token?: string
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          partner_id?: string | null
+          token?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "email_list_tokens_partner_id_fkey"
+            columns: ["partner_id"]
+            isOneToOne: true
+            referencedRelation: "partners"
             referencedColumns: ["id"]
           },
         ]
@@ -359,6 +426,47 @@ export type Database = {
           updated_at?: string
         }
         Relationships: []
+      }
+      event_change_notices: {
+        Row: {
+          change: string
+          created_at: string
+          created_by: string | null
+          date_changed: boolean
+          event_id: string
+          id: string
+          recipients: number
+          venue_changed: boolean
+        }
+        Insert: {
+          change: string
+          created_at?: string
+          created_by?: string | null
+          date_changed?: boolean
+          event_id: string
+          id?: string
+          recipients?: number
+          venue_changed?: boolean
+        }
+        Update: {
+          change?: string
+          created_at?: string
+          created_by?: string | null
+          date_changed?: boolean
+          event_id?: string
+          id?: string
+          recipients?: number
+          venue_changed?: boolean
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_change_notices_event_id_fkey"
+            columns: ["event_id"]
+            isOneToOne: false
+            referencedRelation: "events"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       event_registrations: {
         Row: {
@@ -590,8 +698,83 @@ export type Database = {
         }
         Relationships: []
       }
+      ministry_updates: {
+        Row: {
+          audiences: string[]
+          body: string
+          completed_at: string | null
+          created_at: string
+          created_by: string | null
+          cursor_email: string
+          id: string
+          queued_count: number
+          recipient_count: number
+          status: string
+          subject: string
+        }
+        Insert: {
+          audiences: string[]
+          body: string
+          completed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          cursor_email?: string
+          id?: string
+          queued_count?: number
+          recipient_count: number
+          status?: string
+          subject: string
+        }
+        Update: {
+          audiences?: string[]
+          body?: string
+          completed_at?: string | null
+          created_at?: string
+          created_by?: string | null
+          cursor_email?: string
+          id?: string
+          queued_count?: number
+          recipient_count?: number
+          status?: string
+          subject?: string
+        }
+        Relationships: []
+      }
+      newsletter_confirmations: {
+        Row: {
+          created_at: string
+          expires_at: string
+          subscriber_id: string
+          token_hash: string
+          used_at: string | null
+        }
+        Insert: {
+          created_at?: string
+          expires_at: string
+          subscriber_id: string
+          token_hash: string
+          used_at?: string | null
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string
+          subscriber_id?: string
+          token_hash?: string
+          used_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "newsletter_confirmations_subscriber_id_fkey"
+            columns: ["subscriber_id"]
+            isOneToOne: true
+            referencedRelation: "newsletter_subscribers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       newsletter_subscribers: {
         Row: {
+          confirmed_at: string | null
           consent_at: string
           created_at: string
           email: string
@@ -605,6 +788,7 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          confirmed_at?: string | null
           consent_at?: string
           created_at?: string
           email: string
@@ -618,6 +802,7 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          confirmed_at?: string | null
           consent_at?: string
           created_at?: string
           email?: string
@@ -811,9 +996,13 @@ export type Database = {
       }
       payment_events: {
         Row: {
+          attention_notified_at: string | null
           donation_id: string | null
           event_id: string
           event_type: string | null
+          handled_at: string | null
+          handled_by: string | null
+          handled_note: string | null
           id: string
           payload: Json
           processed_at: string | null
@@ -824,9 +1013,13 @@ export type Database = {
           subscription_id: string | null
         }
         Insert: {
+          attention_notified_at?: string | null
           donation_id?: string | null
           event_id: string
           event_type?: string | null
+          handled_at?: string | null
+          handled_by?: string | null
+          handled_note?: string | null
           id?: string
           payload?: Json
           processed_at?: string | null
@@ -837,9 +1030,13 @@ export type Database = {
           subscription_id?: string | null
         }
         Update: {
+          attention_notified_at?: string | null
           donation_id?: string | null
           event_id?: string
           event_type?: string | null
+          handled_at?: string | null
+          handled_by?: string | null
+          handled_note?: string | null
           id?: string
           payload?: Json
           processed_at?: string | null
@@ -1146,6 +1343,87 @@ export type Database = {
         }
         Relationships: []
       }
+      staff_invitations: {
+        Row: {
+          accepted_at: string | null
+          created_at: string
+          email: string
+          id: string
+          invited_by: string | null
+          last_sent_at: string
+          role: Database["public"]["Enums"]["app_role"] | null
+          send_count: number
+          user_id: string | null
+        }
+        Insert: {
+          accepted_at?: string | null
+          created_at?: string
+          email: string
+          id?: string
+          invited_by?: string | null
+          last_sent_at?: string
+          role?: Database["public"]["Enums"]["app_role"] | null
+          send_count?: number
+          user_id?: string | null
+        }
+        Update: {
+          accepted_at?: string | null
+          created_at?: string
+          email?: string
+          id?: string
+          invited_by?: string | null
+          last_sent_at?: string
+          role?: Database["public"]["Enums"]["app_role"] | null
+          send_count?: number
+          user_id?: string | null
+        }
+        Relationships: []
+      }
+      submission_limits: {
+        Row: {
+          form: string
+          guest_hold_capacity_percent: number | null
+          guest_hold_min_places: number | null
+          guest_open_events_max: number | null
+          overall_max: number | null
+          overall_window: string | null
+          per_event_max: number | null
+          per_event_window: string | null
+          per_sender_max: number | null
+          per_sender_window: string | null
+          require_captcha: boolean
+          updated_at: string
+        }
+        Insert: {
+          form: string
+          guest_hold_capacity_percent?: number | null
+          guest_hold_min_places?: number | null
+          guest_open_events_max?: number | null
+          overall_max?: number | null
+          overall_window?: string | null
+          per_event_max?: number | null
+          per_event_window?: string | null
+          per_sender_max?: number | null
+          per_sender_window?: string | null
+          require_captcha?: boolean
+          updated_at?: string
+        }
+        Update: {
+          form?: string
+          guest_hold_capacity_percent?: number | null
+          guest_hold_min_places?: number | null
+          guest_open_events_max?: number | null
+          overall_max?: number | null
+          overall_window?: string | null
+          per_event_max?: number | null
+          per_event_window?: string | null
+          per_sender_max?: number | null
+          per_sender_window?: string | null
+          require_captcha?: boolean
+          updated_at?: string
+        }
+        Relationships: []
+      }
       subscription_provider_tokens: {
         Row: {
           created_at: string
@@ -1180,6 +1458,7 @@ export type Database = {
       }
       subscriptions: {
         Row: {
+          abandoned_at: string | null
           amount_cents: number
           cancel_requested_at: string | null
           cancellation_reason: string | null
@@ -1205,6 +1484,7 @@ export type Database = {
           user_id: string | null
         }
         Insert: {
+          abandoned_at?: string | null
           amount_cents: number
           cancel_requested_at?: string | null
           cancellation_reason?: string | null
@@ -1230,6 +1510,7 @@ export type Database = {
           user_id?: string | null
         }
         Update: {
+          abandoned_at?: string | null
           amount_cents?: number
           cancel_requested_at?: string | null
           cancellation_reason?: string | null
@@ -1616,6 +1897,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      can_send_updates: {
+        Args: never
+        Returns: boolean
+      }
       can_view_confidential_prayer: {
         Args: never
         Returns: boolean
@@ -1629,6 +1914,15 @@ export type Database = {
       cancel_account_deletion: {
         Args: never
         Returns: undefined
+      }
+      captcha_subject: {
+        Args: {
+          _body: string
+          _email: string
+          _event_id: string
+          _form: string
+        }
+        Returns: string
       }
       claim_email_batch: {
         Args: {
@@ -1661,6 +1955,18 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      confirm_newsletter: {
+        Args: {
+          token: string
+        }
+        Returns: string
+      }
+      count_ministry_update_recipients: {
+        Args: {
+          audiences: string[]
+        }
+        Returns: number
+      }
       current_user_email: {
         Args: never
         Returns: string
@@ -1668,6 +1974,13 @@ export type Database = {
       current_user_verified_email: {
         Args: never
         Returns: string
+      }
+      email_list_still_wanted: {
+        Args: {
+          list: string
+          token: string
+        }
+        Returns: boolean
       }
       enqueue_email: {
         Args: {
@@ -1696,6 +2009,13 @@ export type Database = {
           target_event_id: string
         }
         Returns: Database["public"]["Enums"]["registration_status"]
+      }
+      expire_abandoned_gifts: {
+        Args: {
+          p_limit?: number
+          p_older_than?: string
+        }
+        Returns: Json
       }
       get_admin_overview: {
         Args: {
@@ -1752,6 +2072,18 @@ export type Database = {
           recurring_received_cents: number
           refunded_cents: number
           total_received_cents: number
+        }[]
+      }
+      get_ministry_update_delivery: {
+        Args: {
+          update_ids: string[]
+        }
+        Returns: {
+          failed: number
+          not_sent: number
+          sent: number
+          update_id: string
+          waiting: number
         }[]
       }
       get_my_roles: {
@@ -1875,6 +2207,21 @@ export type Database = {
         }
         Returns: boolean
       }
+      issue_captcha_pass: {
+        Args: {
+          body?: string
+          email?: string
+          event_id?: string
+          form: string
+        }
+        Returns: undefined
+      }
+      link_guest_gifts: {
+        Args: {
+          p_user_id: string
+        }
+        Returns: Json
+      }
       mark_email_failed: {
         Args: {
           email_id: string
@@ -1904,9 +2251,99 @@ export type Database = {
         }
         Returns: string
       }
+      ministry_update_check_audiences: {
+        Args: {
+          target_audiences: string[]
+        }
+        Returns: undefined
+      }
+      ministry_update_recipients: {
+        Args: {
+          target_audiences: string[]
+        }
+        Returns: {
+          email: string
+          full_name: string
+          list: string
+          newsletter_token: string
+          partner_id: string
+          user_id: string
+        }[]
+      }
+      newsletter_issue_confirmation: {
+        Args: {
+          target_subscriber_id: string
+        }
+        Returns: undefined
+      }
+      newsletter_token_hash: {
+        Args: {
+          token: string
+        }
+        Returns: string
+      }
       next_receipt_number: {
         Args: never
         Returns: string
+      }
+      purge_email_outbox: {
+        Args: {
+          max_rows?: number
+          retention_days?: number
+        }
+        Returns: number
+      }
+      purge_unconfirmed_newsletter: {
+        Args: {
+          max_age_days?: number
+        }
+        Returns: number
+      }
+      queue_ministry_update_batch: {
+        Args: {
+          batch_size?: number
+          target_update_id: string
+        }
+        Returns: number
+      }
+      queue_ministry_update_batches: {
+        Args: {
+          batch_size?: number
+          max_batches?: number
+        }
+        Returns: number
+      }
+      queue_payment_attention_alerts: {
+        Args: {
+          p_give_up_after?: string
+          p_limit?: number
+        }
+        Returns: Json
+      }
+      record_staff_invitation: {
+        Args: {
+          p_actor: string
+          p_email: string
+          p_role?: Database["public"]["Enums"]["app_role"]
+          p_user_id: string
+        }
+        Returns: {
+          accepted_at: string | null
+          created_at: string
+          email: string
+          id: string
+          invited_by: string | null
+          last_sent_at: string
+          role: Database["public"]["Enums"]["app_role"] | null
+          send_count: number
+          user_id: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "staff_invitations"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       request_account_deletion: {
         Args: {
@@ -1957,6 +2394,45 @@ export type Database = {
           isSetofReturn: true
         }
       }
+      send_ministry_update: {
+        Args: {
+          audiences: string[]
+          body: string
+          expected_recipients: number
+          subject: string
+          update_id: string
+        }
+        Returns: {
+          audiences: string[]
+          body: string
+          completed_at: string | null
+          created_at: string
+          created_by: string | null
+          cursor_email: string
+          id: string
+          queued_count: number
+          recipient_count: number
+          status: string
+          subject: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "ministry_updates"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      submission_guard: {
+        Args: {
+          _body: string
+          _email: string
+          _event_id?: string
+          _form: string
+          _places?: number
+          _status?: string
+        }
+        Returns: undefined
+      }
       subscribe_newsletter: {
         Args: {
           email: string
@@ -1970,6 +2446,13 @@ export type Database = {
           p_buckets: string[]
           p_limits: number[]
           p_window_seconds: number
+        }
+        Returns: boolean
+      }
+      unsubscribe_email_list: {
+        Args: {
+          list?: string
+          token: string
         }
         Returns: boolean
       }
@@ -2039,7 +2522,7 @@ export type Database = {
         | "prayer_meeting"
         | "special_event"
       name_display_preference: "full_name" | "first_name_only" | "anonymous"
-      newsletter_status: "subscribed" | "unsubscribed"
+      newsletter_status: "pending" | "subscribed" | "unsubscribed"
       offer_status:
         | "new"
         | "contacted"
@@ -2303,6 +2786,7 @@ export const Constants = {
         "anonymous",
       ],
       newsletter_status: [
+        "pending",
         "subscribed",
         "unsubscribed",
       ],

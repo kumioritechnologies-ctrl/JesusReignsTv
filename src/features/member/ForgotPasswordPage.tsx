@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
+import { useCaptcha } from '@/lib/captcha';
 import { Button, FormMessage, Seo, TextField } from '@/components/ui';
 import { AuthShell, inlineLink } from './components/AuthShell';
 import { authErrorMessage, isRateLimited } from './lib/authErrors';
@@ -15,6 +16,7 @@ export default function ForgotPasswordPage() {
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const cooldown = useCooldown();
+  const captcha = useCaptcha();
 
   const {
     register,
@@ -28,7 +30,13 @@ export default function ForgotPasswordPage() {
   const onSubmit = handleSubmit(async ({ email }) => {
     if (cooldown.active) return;
     setFormError(null);
-    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: authRedirectUrl(AUTH_RETURN_PATHS.recovery) });
+    const check = captcha.take();
+    if (!check.ok) return;
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: authRedirectUrl(AUTH_RETURN_PATHS.recovery),
+      captchaToken: check.token,
+    });
+    captcha.reset();
     if (error) {
       setFormError(authErrorMessage(error, 'We could not send the reset email. Please try again.'));
       if (isRateLimited(error)) cooldown.start();
@@ -63,6 +71,7 @@ export default function ForgotPasswordPage() {
               </FormMessage>
             )}
           </div>
+          {captcha.widget}
           <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
             <Button type="submit" size="lg" loading={isSubmitting} disabled={cooldown.active}>
               {cooldown.active ? `Send again in ${cooldown.remaining}s` : sentTo ? 'Send the link again' : 'Send reset link'}

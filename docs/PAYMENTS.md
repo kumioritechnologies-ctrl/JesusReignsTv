@@ -13,8 +13,8 @@ payment code enqueues, and the environment it needs. The database contract is `d
 - No secrets in the frontend. All gateway credentials are edge-function environment variables.
 
 ## Contents
-1. Calling the functions · 2. `create-checkout` · 3. `payment-status` · 4. `manage-subscription` ·
-5. `admin-finance` · 6. `payfast-itn` · 7. Emails · 8. Environment · 9. Provider abstraction (and how
+1. Calling the functions · 2. `create-checkout` · 3. `payment-status` · 4. `manage-subscription` (4.1 `guest-subscription`) ·
+5. `admin-finance` · 6. `payfast-itn` (6.1 reconcile, 6.2 abandoned checkouts, 6.3 notifications that need attention) · 7. Emails · 8. Environment · 9. Provider abstraction (and how
 Yoco / Peach / PayPal slot in) · 10. EFT / bank transfer · 11. Local development with the mock gateway ·
 12. What could not be verified against live PayFast docs · 13. Operations notes
 
@@ -132,6 +132,31 @@ If the gateway call fails the response is `502 gateway_error`; `cancel_requested
 unchanged (finance sees it under "pending cancellations" in `get_partner_stats` and can retry with
 `admin-finance` `cancel_subscription`).
 
+### 4.1 `POST guest-subscription` — a giver without an account stops their own regular gift
+
+Givers without an account get a signed link in the emails about their regular gift (receipt, partnership
+confirmation, failed-payment notice): `${SITE_URL}/give/manage#token=<token>`. The page (`ManageRegularGiftPage`)
+reads the token from the URL fragment (never sent to a server, never in a Referer), removes it from the address
+bar and calls this function. `verify_jwt` stays on: the browser calls it with the anon key like `create-checkout`.
+
+- Request: `{ "token": "<from the link>", "action": "view" | "cancel" }`. POST only (`405` otherwise), so a mail
+  scanner that opens the link cannot stop a gift: a person has to press the button and confirm.
+- Response `200`: `{ status, amount_cents, currency, frequency, can_cancel }` and nothing else: no name, email,
+  phone, partner, payment history or other gift. `cancel` behaves like `manage-subscription` (gateway first, then
+  `cancelled`; `502 gateway_error` if the gateway refuses; idempotent) and queues `subscription_cancelled`.
+- Errors: `404 invalid_link` for anything that does not verify (malformed, wrong signature, unknown gift: all the
+  same answer, so ids cannot be probed), `410 link_expired`, `409 account_required` when the gift belongs to an
+  account (its owner signs in and uses My giving), `503 not_configured` when `GUEST_LINK_SECRET` is not set.
+- Token (`_shared/payments/guest-link.ts`): `v1.<subscription uuid>.<expiry, unix seconds>.<base64url HMAC-SHA256>`.
+  The MAC is keyed with `GUEST_LINK_SECRET` and covers a fixed purpose string, the subscription id and the expiry,
+  so a token is single-purpose (stop THIS regular gift), cannot be extended or pointed at another gift, and holds
+  no personal data. Nothing is stored. It is valid for 46 days (monthly gifts) or 380 days (annual gifts): until a
+  little after the next receipt, which carries a fresh link. Rotating `GUEST_LINK_SECRET` invalidates every link
+  already sent; givers then use the link in their next receipt or contact the ministry.
+- Without `GUEST_LINK_SECRET` (at least 32 characters) no link is put in any email and the function refuses.
+- Limits: anyone who can read the giver's mailbox (or is forwarded the receipt) can stop that one gift until the
+  link expires. They cannot see or change anything else. Stopping a gift moves no money and the giver is emailed.
+
 ## 5. `POST admin-finance` (finance_manager or super_admin JWT)
 
 Role checked server-side with `requireRole(req, ['finance_manager', 'super_admin'])` on every call. Every
@@ -192,6 +217,14 @@ Only `requested` requests can be resolved (`409` otherwise). Approving does **no
 `{ action:'reprocess_payment_events', event_row_id?: uuid }` → `{ ok:true, examined, processed, needs_attention:[{ event_row_id, event_id, error, received_at }] }`.
 With `event_row_id` (a `payment_events.id`): retries that one event whatever its error (`404` unknown, `409` if already
 processed or if it failed authentication). Without it: the same batch as the scheduled reconcile (§6.1).
+
+### 5.6 `mark_payment_event_handled` — close a notification that was dealt with another way
+
+`{ action:'mark_payment_event_handled', event_row_id: uuid, note: string (5–1000 characters) }` →
+`{ ok:true, event_row_id, handled_at }`. Stamps `handled_at`, `handled_by` (the caller) and `handled_note` on a
+notification that is unprocessed or was processed with a warning. It changes no gift. `404` unknown, `409` if it is
+already handled or was processed normally. Handled notifications leave the "Open" list and the alert email and are
+no longer a reason to keep a checkout from expiring (§6.2).
 
 ### 5.4 `cancel_subscription`
 Request: `{ "action": "cancel_subscription", "subscription_id": "<uuid>", "reason": "optional" }`
@@ -297,10 +330,47 @@ processes it. Deterministic rejections are not retried. Two ways in:
   Locally (no pg_cron): `curl -X POST -H "x-cron-secret: $(grep ^CRON_SECRET= dev/functions.env | cut -d= -f2)" http://127.0.0.1:54321/functions/v1/payfast-itn/reconcile -d '{"min_age_ms":0}'`.
 - **Finance:** `admin-finance` action `reprocess_payment_events` (§5.5).
 
-**Alerting:** events still in `needs_attention` are logged with `console.error`. Finance staff can read
-`payment_events` (RLS); the finance admin screens should list rows where `processed_at is null and event_id not like
-'rejected:%'` with a "Retry" button calling §5.5. A finance alert email needs a template the emails engineer has not
-built yet (§13).
+The reconcile call also expires abandoned checkouts (§6.2) and queues the finance alert (§6.3); its answer adds
+`abandoned: { donations, subscriptions } | null` and `alerts: { events, emails } | null` (null when that step failed;
+the failure is logged and does not stop the other steps).
+
+### 6.2 Abandoned checkouts
+
+A checkout nobody paid used to stay `pending` for ever. `expire_abandoned_gifts(p_older_than interval default
+'7 days', p_limit int default 500)` (service role only, called by reconcile with `ABANDONED_GIFT_DAYS`, default 7):
+
+- marks card-gateway donations that are still `pending`, older than the period, as `cancelled` and stamps
+  `donations.abandoned_at`. Rows are kept. Bank transfers (`eft`, `manual`) are never touched, and neither is a
+  donation that has an unprocessed, unhandled notification (finance may still retry it);
+- does the same for `pending` subscriptions that never started (`started_at is null`) and have no pending, paid or
+  refunded charge, stamping `subscriptions.abandoned_at`. Nothing exists at the gateway for these, so nothing is
+  cancelled there and no email is sent.
+
+**A late genuine notification still counts.** The donation lifecycle allows `cancelled → paid` only for rows with
+`abandoned_at` set; the planner (`plan.ts`) treats an abandoned donation as still awaiting its first charge, and an
+abandoned subscription is started (`active`) by that payment instead of being cancelled at the gateway. A gift that
+was cancelled for any other reason still refuses a payment (`unexpected_payment:`). `abandoned_at` is set once and
+never changes, so a gift that was paid late keeps the record that it had expired.
+
+Display: finance screens show these as "Cancelled" with a "Never paid" badge and offer a filter "Abandoned (never
+paid)" on Donations and Recurring giving (`admin_donation_totals` / `admin_subscription_totals` accept
+`p_status = 'abandoned'`); they never count as money received. My giving does not list them.
+
+### 6.3 Notifications that need attention
+
+A notification needs a person when it was rejected after its signature verified, failed for a reason that will not
+change (amount mismatch, unknown reference…), is still unprocessed after 7 days of automatic retries, or was
+processed with a warning (for example the gateway refused a cancellation).
+
+- **Screen:** `/admin/payment-events` ("Payment notifications", finance roles). Lists them from `payment_events`
+  (RLS: finance roles only), explains each problem in plain words, and offers **Retry** (§5.5, for anything
+  unprocessed that passed authentication) and **Mark as handled** with a required note (§5.6). The browser never
+  writes `payment_events`; both actions go through `admin-finance`, which checks the role on every call.
+- **Email:** `queue_payment_attention_alerts(p_give_up_after interval default '7 days', p_limit int default 20)`
+  (service role only, called by reconcile) queues ONE `payment_needs_attention` digest per finance user
+  (`finance_manager`, `super_admin`, confirmed address) for the notifications not yet announced, then stamps
+  `payment_events.attention_notified_at`, so each notification is announced once. With no finance user to tell,
+  nothing is stamped and a later run picks them up. The email holds no giver details (see §7).
 
 ## 7. Emails enqueued by payment code (for the emails engineer)
 
@@ -316,8 +386,14 @@ equivalent of `formatMoney`. `site_url` is `SITE_URL`.
 | `subscription_cancelled` | A subscription becomes `cancelled` (member, finance or gateway) | `subscriptions`, id | `subscription_cancelled:<subscription_id>` | `{ subscription_id, amount_cents, currency, frequency, category_name, cancelled_at, cancelled_by: 'member' \| 'finance' \| 'gateway', donor_name }` |
 | `refund_processed` | Finance records a refund (`mark_refunded`) | `donations`, id | `refund_processed:<donation_id>:<refunded_amount_cents>` | `{ donation_id, receipt_number, refund_amount_cents, refunded_amount_cents, amount_cents, currency, fully_refunded, donor_name }` |
 
-`manage_url` is `${SITE_URL}/member/giving` when the gift belongs to an account, otherwise null (guests manage a
-recurring gift by contacting the ministry). Payloads never contain card data, tokens or gateway secrets.
+| `payment_needs_attention` | Reconcile finds notifications that need a person (§6.3); one digest per finance user | `payment_events`, first event id | `payment_needs_attention:<first event id>:<user id>` | `{ count, events: [{ event_row_id, event_id, problem, received_at, processed }] }` (no giver name, email or amount) |
+
+`manage_url` is `${SITE_URL}/member/giving` when the gift belongs to an account, otherwise null. For a regular
+gift WITHOUT an account, `donation_receipt`, `partnership_confirmation` and `recurring_payment_failed` also carry
+`guest_cancel_url` (`${SITE_URL}/give/manage#token=…`, §4.1) and `guest_cancel_expires_at` when `GUEST_LINK_SECRET`
+is set; the templates show the link only when it points at our own `/give/manage` page. `subscription_cancelled`
+gets `cancelled_by: 'member'` when the giver used that link. Payloads never contain card data, gateway tokens or
+gateway secrets.
 
 ## 8. Environment (edge functions only — never `VITE_`)
 
@@ -338,6 +414,8 @@ Copy `supabase/functions/.env.example`. Locally the values live in `dev/function
 | `PAYFAST_VALIDATE_TIMEOUT_MS` | no (5000) | Timeout of the server-to-server validate postback (1000–30000). |
 | `PAYFAST_ITN_DEADLINE_MS` | no (8000) | How long `payfast-itn` processes before answering `503` and finishing in the background (1000–60000). |
 | `CRON_SECRET` | for reconcile | Shared with the email worker; the scheduler sends it as `x-cron-secret` to `payfast-itn/reconcile`. ≥ 32 characters. |
+| `GUEST_LINK_SECRET` | for guest links | Signs the "stop my regular gift" link for givers without an account (§4.1). Random, at least 32 characters (`openssl rand -hex 32`). Not set: no link is sent and `guest-subscription` answers `503`. |
+| `ABANDONED_GIFT_DAYS` | no (7) | Days before an unpaid checkout is closed as abandoned by reconcile (1–365, §6.2). |
 | `GIVING_MIN_CENTS` / `GIVING_MAX_CENTS` | no | Default 1000 / 50000000. Keep the frontend constants in `src/features/giving/money.ts` in step. |
 | `CLIENT_IP_HEADER` | no | Name of a single‑value header the platform itself sets and overwrites (e.g. `cf-connecting-ip`). When set, it is the only source of the caller IP. Shared by `payfast-itn` (source check) and `create-checkout` (rate limit). docs/SECURITY.md "Client IP". |
 | `CLIENT_IP_TRUSTED_HOPS` | no (0) | With `x-forwarded-for`: how many right‑most entries were added by trusted proxies after the one that recorded the real caller. 0 = right‑most entry. Must be confirmed on the hosted project before go‑live (docs/SECURITY.md). |
@@ -430,22 +508,27 @@ one sandbox subscription and one sandbox cancellation and confirm:
 
 ## 13. Operations notes
 
-- A `pending` donation with no ITN means the donor left the gateway (cancelled or abandoned). It stays `pending`
-  (the cancel page does not change it, because a browser cannot be trusted). These are harmless and can be
-  filtered out in reports; a later ITN can still complete them.
+- A `pending` donation with no ITN means the donor left the gateway (cancelled or abandoned). The cancel page does
+  not change it, because a browser cannot be trusted. After `ABANDONED_GIFT_DAYS` (7) the reconcile job closes it
+  as `cancelled` with `abandoned_at` set (§6.2); a later genuine ITN can still complete it.
 - `payment_events` rows with `processed_at is null` and a `processing_error` need attention. Transient ones
   (`not_confirmed:`, `processing_failed:`) are retried by PayFast's resend (we answer `503`) and by the reconcile job
-  (§6.1) for 7 days; the rest (amount mismatch, unknown reference, `reprocess_unavailable:`) need a person.
+  (§6.1) for 7 days; the rest (amount mismatch, unknown reference, `reprocess_unavailable:`) need a person: they
+  are listed at `/admin/payment-events` and finance staff are emailed once (§6.3).
 - A monthly/annual checkout the donor never paid leaves a `pending` subscription. It is not a regular gift: My
   Giving lists a pending subscription only while its first payment is a recent (under 2 hours) pending checkout the
   donor did not leave at the gateway in that browser, and lists a cancelled one only if it ever started
-  (`started_at`). The rows are kept as the record of an unstarted checkout; finance screens should treat
-  `pending` subscriptions with no `started_at` the same way.
-- Wanted from the emails engineer: a `payment_needs_attention` template for finance managers, so the reconcile job
-  can email an alert. Until it exists, the job logs instead (it does not enqueue an unrenderable template).
+  (`started_at`). The rows are kept as the record of an unstarted checkout; after 7 days they are closed as
+  abandoned (§6.2) and finance screens show them as "Never paid".
+- Gifts given without an account are attached to an account when that account's email address is CONFIRMED
+  (`link_guest_gifts(user_id)`, run by triggers on `auth.users`; docs/SCHEMA.md). This is only safe while Supabase
+  Auth has "Confirm email" ON: with auto-confirm, anyone could register someone else's address and read their giving
+  history. Do not turn "Confirm email" off.
+- The first reconcile run after this is deployed emails finance about every old notification that still needs
+  attention (20 per run) and closes every checkout that has been pending for more than 7 days.
 - Rejected notifications: only signed ones are kept (`event_id` `rejected:<stage>:<sha256>`, one row per distinct
   body), for audit. Unsigned ones are only logged by `payfast-itn` (`console.warn` "not stored"); look there when a
   genuine notification seems to be missing (for example after a passphrase change). Older rows may still have the
   previous `rejected:<uuid>` form.
-- Abandoned checkouts (`pending` donations and subscriptions that never received a notification) keep the donor's
-  name, email and phone. Suggested retention job: docs/SECURITY.md (application‑security audit).
+- Abandoned checkouts (closed as `cancelled` with `abandoned_at`, §6.2) are kept, with the donor's name, email
+  and phone. Suggested retention job: docs/SECURITY.md (application‑security audit).

@@ -160,16 +160,18 @@ select tests.ok((select status = 'pending' and published_at is null and not is_f
 select tests.ok(not exists (select 1 from public.public_testimonies where display_name like 'Anon Witness%'), 'anon testimony not public');
 select tests.ok((select status = 'new' from public.contact_submissions where full_name = 'Visitor'), 'contact forced to status new');
 select tests.ok((select staff_notes is null and handled_by is null from public.contact_submissions where full_name = 'Visitor Two'), 'contact staff_notes/handled_by forced to null');
-select tests.ok((select status = 'subscribed' and full_name = 'News Reader' from public.newsletter_subscribers where email = 'news@example.test'),
-                'newsletter forced subscribed, email lower-cased, existing name not overwritten by RPC');
+select tests.ok((select status = 'pending' and confirmed_at is null and full_name = 'News Reader' from public.newsletter_subscribers where email = 'news@example.test'),
+                'newsletter sign-up is unconfirmed (double opt-in), email lower-cased, existing name not overwritten by RPC');
 select tests.ok((select status = 'new' from public.partnership_offers where full_name = 'Helper'), 'partnership offer forced to new');
 select tests.ok((select status = 'registered' and user_id is null from public.event_registrations where email = 'reg@example.test'), 'registration forced to registered');
 
 -- outbox entries
 select tests.ok(exists (select 1 from public.email_outbox where template_key = 'prayer_request_received' and recipient_email = 'anon@example.test'), 'prayer confirmation email enqueued');
 select tests.ok(exists (select 1 from public.email_outbox where template_key = 'testimony_received' and recipient_email = 'w@example.test'), 'testimony confirmation email enqueued');
-select tests.eq((select count(*) from public.email_outbox where template_key = 'newsletter_welcome' and recipient_email = 'news@example.test'), 1::bigint, 'newsletter welcome enqueued once (RPC re-subscribe of active address does not resend)');
-select tests.ok(exists (select 1 from public.email_outbox where template_key = 'newsletter_welcome' and recipient_email = 'fresh@example.test'), 'newsletter welcome for RPC signup');
+select tests.eq((select count(*) from public.email_outbox where template_key = 'newsletter_confirm' and recipient_email = 'news@example.test'), 1::bigint, 'newsletter confirmation enqueued once (a repeat sign-up straight away does not resend)');
+select tests.ok(exists (select 1 from public.email_outbox where template_key = 'newsletter_confirm' and recipient_email = 'fresh@example.test'), 'newsletter confirmation for RPC signup');
+select tests.ok(not exists (select 1 from public.email_outbox where template_key = 'newsletter_welcome' and recipient_email in ('news@example.test', 'fresh@example.test')),
+                'no welcome (or anything else) is sent to an unconfirmed address');
 select tests.ok(exists (select 1 from public.email_outbox where template_key = 'event_registration_confirmation'
                         and recipient_email = 'reg@example.test' and payload ->> 'event_title' = '[Placeholder] Prayer meeting'), 'event registration email enqueued with event details');
 select tests.ok(not exists (select 1 from public.email_outbox where template_key = 'prayer_request_received'
@@ -177,8 +179,12 @@ select tests.ok(not exists (select 1 from public.email_outbox where template_key
 
 -- unsubscribe by token (anon)
 select set_config('tests.token', (select unsubscribe_token::text from public.newsletter_subscribers where email = 'fresh@example.test'), true);
+select set_config('tests.confirm', (select payload ->> 'confirm_token' from public.email_outbox
+                                     where template_key = 'newsletter_confirm' and recipient_email = 'fresh@example.test'), true);
 select tests.logout();
 set local role anon;
+select tests.ok(not public.unsubscribe_newsletter(current_setting('tests.token')::uuid), 'nothing to unsubscribe while the address is unconfirmed');
+select tests.eq(public.confirm_newsletter(current_setting('tests.confirm')), 'confirmed', 'anon confirms with the emailed token');
 select tests.ok(public.unsubscribe_newsletter(current_setting('tests.token')::uuid), 'anon unsubscribes with token');
 select tests.ok(not public.unsubscribe_newsletter(gen_random_uuid()), 'unknown token returns false');
 reset role;

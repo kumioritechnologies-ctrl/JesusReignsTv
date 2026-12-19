@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Link } from 'react-router-dom';
 import { Button, ButtonLink, CheckboxField, FormMessage, Honeypot, SelectField, TextAreaField, TextField } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { useCaptcha } from '@/lib/captcha';
 import { submissionErrorMessage } from '../lib/errors';
 import { PRAYER_CATEGORIES, PRAYER_CATEGORY_LABELS, type PrayerCategory } from '../lib/labels';
 import { prayerRequestSchema, toPrayerInsert, type PrayerRequestValues } from '../lib/schemas';
@@ -32,6 +33,7 @@ const EMPTY: PrayerRequestValues = {
 export function PrayerRequestForm() {
   const { user, profile } = useAuth();
   const submit = useSubmitPrayerRequest();
+  const captcha = useCaptcha({ skip: !!user });
   const [sent, setSent] = useState<Sent | null>(null);
   const accountEmail = user?.email ?? null;
 
@@ -69,12 +71,16 @@ export function PrayerRequestForm() {
       setSent(result);
       return;
     }
+    const check = captcha.take();
+    if (!check.ok) return;
     try {
-      await submit.mutateAsync(toPrayerInsert(values));
+      await submit.mutateAsync({ ...toPrayerInsert(values), captchaToken: check.token });
       setSent(result);
       reset(EMPTY);
     } catch {
       // The form-level message below shows submit.error.
+    } finally {
+      captcha.reset();
     }
   });
 
@@ -205,6 +211,7 @@ export function PrayerRequestForm() {
 
       <Honeypot {...register('website')} />
 
+      {captcha.widget}
       {submit.isError && <FormMessage tone="error">{submissionErrorMessage(submit.error, 'prayer request')}</FormMessage>}
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-5">

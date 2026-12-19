@@ -10,6 +10,7 @@ import { formatDate } from '@/lib/utils';
 import { adminErrorMessage, fullName } from './lib';
 import { findMemberByEmail, useGrantRole, useRevokeRole, useStaff, type StaffMember } from './queries';
 import { ROLE_CAPABILITIES, ROLE_ORDER } from './roleCapabilities';
+import { InviteStaffForm, StaffInvitationsList } from './StaffInvitations';
 
 interface PendingRevoke {
   rowId: string;
@@ -78,12 +79,13 @@ export default function RolesPage() {
       <Seo title="Staff roles" noindex />
       <AdminPageHeader
         title="Staff roles"
-        description="Give members of the ministry team access to the parts of this panel they look after. A person must first create a free account on the website."
+        description="Give members of the ministry team access to the parts of this panel they look after. Grant a role to someone who already has an account, or invite a new person by email."
       />
 
       <div className="grid gap-10 xl:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-10">
           <GrantRoleForm />
+          <InviteStaffForm />
           <section aria-labelledby="staff-heading">
             <h2 id="staff-heading" className="mb-4 text-2xl">
               Current staff
@@ -104,6 +106,7 @@ export default function RolesPage() {
               </p>
             )}
           </section>
+          <StaffInvitationsList />
         </div>
 
         <aside aria-labelledby="caps-heading">
@@ -180,7 +183,7 @@ function GrantRoleForm() {
     try {
       const member = await findMemberByEmail(email);
       if (!member) {
-        form.setError('email', { message: 'No account uses this email address. Ask them to create a free account on the website first.' });
+        form.setError('email', { message: 'No account uses this email address. Invite them by email below, or ask them to create a free account on the website first.' });
         return;
       }
       setConfirm({ userId: member.id, label: fullName(member) ? `${fullName(member)} (${member.email})` : (member.email ?? email), role });

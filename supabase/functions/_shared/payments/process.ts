@@ -14,6 +14,7 @@ import {
   ensurePartner,
   getDonation,
   getSubscription,
+  isAbandoned,
   SUBSCRIPTION_COLUMNS,
   type SubscriptionRow,
 } from './records.ts';
@@ -168,8 +169,8 @@ export async function processEvent(
     subscriptionId = subscription?.id ?? null;
 
     const plan = planNotification(n, {
-      donation: donation as DonationState | null,
-      subscription,
+      donation: donation ? ({ ...donation, abandoned: isAbandoned(donation) } as DonationState) : null,
+      subscription: subscription ? { ...subscription, abandoned: isAbandoned(subscription) } : null,
       chargeRow: chargeRow as DonationState | null,
     });
 
@@ -347,7 +348,9 @@ async function afterCharge(
     next_billing_date: addBillingPeriod(todaySast(), sub.frequency),
   };
   if (partnerId && !sub.partner_id) patch.partner_id = partnerId;
-  if (sub.status !== 'cancelled') patch.status = 'active';
+  // A subscription that was only expired as abandoned (nobody asked to cancel it) comes back to life when its
+  // first payment arrives late. One cancelled by a person stays cancelled (and is stopped at the gateway below).
+  if (sub.status !== 'cancelled' || (isAbandoned(sub) && !sub.cancel_requested_at)) patch.status = 'active';
   if (effect.firstPayment) {
     patch.started_at = sub.started_at ?? nowIso;
     patch.provider_subscription_id = sub.provider_subscription_id ?? n.providerPaymentId;

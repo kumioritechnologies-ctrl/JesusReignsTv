@@ -3,7 +3,7 @@ import { assert, assertEquals, assertMatch, assertStringIncludes, assertThrows }
 import { PayloadError, PermanentEmailError } from './errors.ts';
 import { escapeHtml, headerSafe } from './escape.ts';
 import { formatEventWhen, formatMoney } from './format.ts';
-import { renderEmail, safePersonName, TEMPLATE_KEYS, templateCategory, UnknownTemplateError } from './templates.ts';
+import { renderEmail, safePersonName, TEMPLATE_KEYS, templateCategory, textParagraphs, UnknownTemplateError } from './templates.ts';
 import { SAMPLES, SITE_URL } from './testdata/samples.ts';
 
 const ctx = (name: string | null = 'Thandi Nkosi') => ({
@@ -21,8 +21,8 @@ function foreignTags(html: string): string[] {
 
 Deno.test('every template the database or payment code enqueues has a renderer', () => {
   const required = [
-    'member_welcome', 'account_deletion_requested', 'prayer_request_received', 'testimony_received', 'newsletter_welcome',
-    'event_registration_confirmation', 'donation_receipt', 'partnership_confirmation', 'recurring_payment_failed',
+    'member_welcome', 'account_deletion_requested', 'prayer_request_received', 'testimony_received', 'newsletter_confirm',
+    'newsletter_welcome', 'event_registration_confirmation', 'event_update', 'ministry_update', 'donation_receipt', 'partnership_confirmation', 'recurring_payment_failed',
     'subscription_cancelled', 'refund_processed',
   ];
   for (const key of required) assert(TEMPLATE_KEYS.includes(key), `missing template ${key}`);
@@ -199,4 +199,208 @@ Deno.test('anonymously-triggered emails do not echo link-like names or testimony
   // A real name is still used.
   assertStringIncludes(renderEmail('prayer_request_received', cases[0]![1], ctx('Thandi Nkosi')).text, 'Dear Thandi,');
   assertStringIncludes(renderEmail('member_welcome', { first_name: 'Mary Ann' }, ctx()).text, 'Welcome, Mary Ann');
+});
+
+// ------------------------------------------------------------------ payments operations (docs/PAYMENTS.md §4.1, §6.3)
+
+const GUEST_LINK = `${SITE_URL}/give/manage#token=v1.22222222-2222-4222-8222-222222222222.1800000000.abcDEF_-123`;
+
+Deno.test('a guest regular gift gets the "stop this regular gift" link in its receipt, confirmation and failed-payment emails', () => {
+  for (const key of ['donation_receipt', 'partnership_confirmation', 'recurring_payment_failed']) {
+    const sample = SAMPLES.find((s) => s.templateKey === key)!;
+    const payload = { ...sample.payload, frequency: 'monthly', manage_url: null, guest_cancel_url: GUEST_LINK, guest_cancel_expires_at: '2027-02-04T10:00:00+00:00' };
+    const out = renderEmail(key, payload, ctx(sample.recipientName));
+    assertStringIncludes(out.html, `href="${GUEST_LINK}"`, key);
+    assertStringIncludes(out.text, GUEST_LINK, key);
+    assertStringIncludes(out.text, 'stop this regular gift', key);
+    assertStringIncludes(out.text, 'until 4 February 2027', key);
+    assertStringIncludes(out.text, 'can only stop this gift', key);
+  }
+});
+
+Deno.test('the guest link is never shown to a member, and never points anywhere but our own /give/manage page', () => {
+  const sample = SAMPLES.find((s) => s.templateKey === 'donation_receipt')!;
+  const member = renderEmail('donation_receipt', { ...sample.payload, guest_cancel_url: GUEST_LINK }, ctx(sample.recipientName));
+  assert(!member.html.includes('/give/manage'), 'a gift with an account uses the giving page, not the guest link');
+  for (const bad of ['https://evil.example/give/manage#token=x', `${SITE_URL}/admin#token=x`, `${SITE_URL}/give/manage/../../admin#t`, 'javascript:alert(1)']) {
+    const out = renderEmail('donation_receipt', { ...sample.payload, manage_url: null, guest_cancel_url: bad }, ctx(sample.recipientName));
+    assert(!out.html.includes('stop this regular gift'), `no guest link for ${bad}`);
+    assert(!out.html.includes('evil.example') && !out.html.includes('javascript:'), bad);
+  }
+  const none = renderEmail('donation_receipt', { ...sample.payload, manage_url: null }, ctx(sample.recipientName));
+  assert(!none.html.includes('/give/manage'));
+});
+
+Deno.test('payment_needs_attention: plain-word problems, a link to the admin screen, and nothing about the giver', () => {
+  const sample = SAMPLES.find((s) => s.templateKey === 'payment_needs_attention')!;
+  const out = renderEmail('payment_needs_attention', sample.payload, ctx(sample.recipientName));
+  assertEquals(out.subject, '2 payment notifications need attention');
+  assertEquals(out.category, 'essential');
+  assertStringIncludes(out.text, 'The amount paid does not match the gift');
+  assertStringIncludes(out.text, 'The payment provider did not confirm the notification');
+  assertStringIncludes(out.text, 'pf:1234567:COMPLETE');
+  assertStringIncludes(out.html, `href="${SITE_URL}/admin/payment-events"`);
+  assert(!out.text.includes('25000'), 'the raw error text (amounts) is not echoed');
+  assert(!out.html.includes('unsubscribe'));
+
+  const one = renderEmail('payment_needs_attention', { count: 1, events: [(sample.payload.events as unknown[])[0]] }, ctx(null));
+  assertEquals(one.subject, 'A payment notification needs attention');
+
+  const events = Array.from({ length: 14 }, (_, i) => ({
+    event_row_id: `7cd39c8f-d1ba-4dcc-8e81-a08192a3b4${String(i).padStart(2, '0')}`,
+    event_id: `pf:${i}:COMPLETE`,
+    problem: '<b>weird</b> text',
+    received_at: '2026-12-18T10:15:00+00:00',
+    processed: false,
+  }));
+  const many = renderEmail('payment_needs_attention', { count: 14, events }, ctx(null));
+  assertStringIncludes(many.text, 'and 4 more');
+  assertStringIncludes(many.text, 'It could not be processed');
+  assert(!many.html.includes('<b>'), 'problem text is never raw HTML');
+});
+
+Deno.test('payment_needs_attention: malformed payloads fail permanently', () => {
+  const ok = { event_row_id: '7cd39c8f-d1ba-4dcc-8e81-a08192a3b4c5', event_id: 'pf:1:COMPLETE', problem: null, received_at: '2026-12-18T10:15:00+00:00' };
+  for (const bad of [{ count: 1 }, { count: 1, events: [] }, { count: 1, events: 'x' }, { count: 0, events: [ok] }, { count: 1, events: [null] },
+    { count: 1, events: [{ ...ok, event_row_id: 'nope' }] }, { count: 1, events: [{ ...ok, received_at: 'yesterday' }] }, { count: 1, events: [{ ...ok, event_id: '' }] }]) {
+    assertThrows(() => renderEmail('payment_needs_attention', bad, ctx(null)), PermanentEmailError);
+  }
+});
+
+// ----------------------------------------------------------------------------- double opt-in
+
+Deno.test('newsletter confirmation: links to the confirm page with the token, no unsubscribe link, not subscription mail', () => {
+  const s = SAMPLES.find((x) => x.templateKey === 'newsletter_confirm')!;
+  const out = renderEmail(s.templateKey, s.payload, ctx('Nomsa Reader'));
+  assertEquals(out.category, 'transactional');
+  assertEquals(out.unsubscribeToken, undefined);
+  const link = `${SITE_URL}/newsletter/confirm?token=${s.payload.confirm_token}`;
+  assertStringIncludes(out.html, `href="${link}"`);
+  assertStringIncludes(out.text, `Confirm subscription: ${link}`);
+  assertStringIncludes(out.text, 'Dear Nomsa,');
+  assertStringIncludes(out.text, 'This link works until 20 December 2026');
+  assertStringIncludes(out.text, 'you will not be subscribed');
+  assert(!out.html.includes('Unsubscribe'), 'nothing to unsubscribe from yet');
+});
+
+Deno.test('newsletter confirmation: a malformed or missing token fails permanently', () => {
+  for (const confirm_token of ['short', 'Z'.repeat(64), '9F3C5B3C4D5E6F702D8E4D3A8C654E779F3C5B3C4D5E6F702D8E4D3A8C654E77', undefined]) {
+    const err = assertThrows(() => renderEmail('newsletter_confirm', { confirm_token, expires_at: '2026-12-20T12:00:00Z' }, ctx()), PayloadError);
+    assertStringIncludes(err.message, 'confirm_token');
+  }
+  // A sent row has had its token removed (tg_email_outbox_scrub); it can never be rendered again.
+  assertThrows(() => renderEmail('newsletter_confirm', { expires_at: '2026-12-20T12:00:00Z' }, ctx()), PayloadError);
+});
+
+// ----------------------------------------------------------------------------- event changes
+
+Deno.test('event update: each kind of change has its own subject, heading and details', () => {
+  const base = SAMPLES.find((x) => x.templateKey === 'event_update')!.payload;
+  const title = base.event_title as string;
+
+  const moved = renderEmail('event_update', base, ctx());
+  assertEquals(moved.subject, `New date and venue: ${title}`);
+  assertEquals(moved.category, 'transactional');
+  assertStringIncludes(moved.text, 'New date and time: Saturday, 30 January 2027');
+  assertStringIncludes(moved.text, 'Previously: Saturday, 23 January 2027');
+  assertStringIncludes(moved.text, 'New venue: [Placeholder] New venue name, [Placeholder] 2 Example Avenue, Pretoria, South Africa');
+  assertStringIncludes(moved.text, 'Previous venue: [Placeholder] Venue name, [Placeholder] 1 Example Street, Johannesburg, South Africa');
+  assertStringIncludes(moved.text, 'Your registration: Registered');
+  assertStringIncludes(moved.html, `href="${SITE_URL}/events/evening-of-worship"`);
+  assert(!moved.html.includes('Unsubscribe'), 'transactional: no unsubscribe link');
+
+  const dateOnly = renderEmail('event_update', { ...base, venue_changed: false }, ctx());
+  assertEquals(dateOnly.subject, `New date or time: ${title}`);
+  assert(!dateOnly.text.includes('Previous venue'));
+  const venueOnly = renderEmail('event_update', { ...base, date_changed: false, registration_status: 'waitlisted' }, ctx());
+  assertEquals(venueOnly.subject, `New venue: ${title}`);
+  assert(!venueOnly.text.includes('Previously:'));
+  assertStringIncludes(venueOnly.text, 'Your registration: On the waitlist');
+
+  const cancelled = renderEmail('event_update', { ...base, change: 'cancelled', date_changed: false, venue_changed: false }, ctx());
+  assertEquals(cancelled.subject, `Cancelled: ${title}`);
+  assertStringIncludes(cancelled.text, 'has been cancelled');
+  assertStringIncludes(cancelled.text, 'Was planned for: Saturday, 30 January 2027');
+  assert(!cancelled.text.includes('View event details'), 'no call to action for a cancelled event');
+  assert(!cancelled.text.includes('Your registration:'));
+
+  const postponedNoDate = renderEmail('event_update', { ...base, change: 'postponed', date_changed: false, venue_changed: false }, ctx());
+  assertEquals(postponedNoDate.subject, `Postponed: ${title}`);
+  assertStringIncludes(postponedNoDate.text, 'we will email you when a new date is set');
+  const postponedWithDate = renderEmail('event_update', { ...base, change: 'postponed', venue_changed: false }, ctx());
+  assertStringIncludes(postponedWithDate.text, 'The new date is below');
+
+  const back = renderEmail('event_update', { ...base, change: 'reinstated', date_changed: false, venue_changed: false }, ctx());
+  assertEquals(back.subject, `Going ahead: ${title}`);
+  assertStringIncludes(back.text, 'is going ahead');
+});
+
+Deno.test('event update: hostile event details are escaped and a bad change kind fails', () => {
+  const base = SAMPLES.find((x) => x.templateKey === 'event_update')!.payload;
+  const evil = `<script>alert(1)</script><img src=x onerror=alert(1)>`;
+  const out = renderEmail('event_update', { ...base, event_title: evil, venue_name: evil, previous_venue_name: evil, event_slug: '../x"><y' }, ctx(evil));
+  assert(!out.html.includes('<script'));
+  assert(!out.html.includes('<img'));
+  assertEquals(foreignTags(out.html), []);
+  assert(!/[\r\n]/.test(headerSafe(out.subject)));
+  const err = assertThrows(() => renderEmail('event_update', { ...base, change: 'exploded' }, ctx()), PayloadError);
+  assertStringIncludes(err.message, 'change');
+});
+
+// ----------------------------------------------------------------------------- ministry updates
+
+Deno.test('ministry update: plain-text body, list-specific unsubscribe link, subscription mail', () => {
+  const s = SAMPLES.find((x) => x.templateKey === 'ministry_update')!;
+  const out = renderEmail(s.templateKey, s.payload, ctx());
+  assertEquals(out.category, 'subscription');
+  assertEquals(out.subject, s.payload.subject);
+  assertEquals(out.unsubscribeToken, s.payload.unsubscribe_token);
+  assertEquals(out.unsubscribeList, 'ministry');
+  const link = `${SITE_URL}/newsletter/unsubscribe?token=${s.payload.unsubscribe_token}&list=ministry`;
+  assertStringIncludes(out.html, `href="${link.replace('&', '&amp;')}"`);
+  assertStringIncludes(out.text, `Unsubscribe: ${link}`);
+  assertStringIncludes(out.text, 'you chose to receive ministry updates');
+  // Two paragraphs; the single line break inside the second is kept.
+  assertStringIncludes(out.html, '[Placeholder] Second paragraph.<br>A second line in the same paragraph.</p>');
+  assertStringIncludes(out.text, '[Placeholder] Second paragraph.\nA second line in the same paragraph.');
+
+  const news = renderEmail(s.templateKey, { ...s.payload, list: 'newsletter' }, ctx());
+  assertEquals(news.unsubscribeList, 'newsletter');
+  assertStringIncludes(news.text, `Unsubscribe: ${SITE_URL}/newsletter/unsubscribe?token=${s.payload.unsubscribe_token}\n`);
+  assertStringIncludes(news.text, 'you subscribed to Jesus Reigns TV updates');
+  for (const list of ['events', 'partners']) {
+    assertStringIncludes(renderEmail(s.templateKey, { ...s.payload, list }, ctx()).text, `&list=${list}`);
+  }
+});
+
+Deno.test('ministry update: staff text is escaped, never treated as HTML, and cannot inject headers or links', () => {
+  const s = SAMPLES.find((x) => x.templateKey === 'ministry_update')!;
+  const body = `Hello <b>all</b> & welcome.\n\n<a href="https://evil.example/x">click</a><script>alert(1)</script>\n\n<img src=x onerror=alert(1)>`;
+  const out = renderEmail(s.templateKey, { ...s.payload, subject: 'News <b>today</b>', body }, ctx());
+  assertEquals(foreignTags(out.html.replace(/<title>[^<]*<\/title>/, '')), []);
+  assert(!out.html.includes('<script'));
+  assert(!out.html.includes('<img'));
+  assert(!out.html.includes('href="https://evil.example'), 'typed links stay text, they are not made clickable');
+  assertStringIncludes(out.html, '&lt;b&gt;all&lt;/b&gt; &amp; welcome.');
+  assertStringIncludes(out.html, 'News &lt;b&gt;today&lt;/b&gt;');
+  assertStringIncludes(out.text, 'Hello <b>all</b> & welcome.');
+});
+
+Deno.test('ministry update: missing content, list or token fails permanently, naming the field', () => {
+  const s = SAMPLES.find((x) => x.templateKey === 'ministry_update')!;
+  const cases: Array<[Record<string, unknown>, string]> = [
+    [{ ...s.payload, subject: undefined }, 'subject'], // the update row no longer exists (store.ts could not add it)
+    [{ ...s.payload, body: '   ' }, 'body'],
+    [{ ...s.payload, list: 'everyone' }, 'list'],
+    [{ ...s.payload, unsubscribe_token: null }, 'unsubscribe_token'],
+    [{ ...s.payload, update_id: 'x' }, 'update_id'],
+  ];
+  for (const [payload, field] of cases) {
+    assertStringIncludes(assertThrows(() => renderEmail('ministry_update', payload, ctx()), PayloadError).message, field);
+  }
+});
+
+Deno.test('textParagraphs: blank lines split paragraphs, single breaks and indentation inside are kept', () => {
+  assertEquals(textParagraphs('One\r\n\r\nTwo\nstill two  \n\n\n \nThree'), ['One', 'Two\nstill two', 'Three']);
+  assertEquals(textParagraphs('  \n\n '), []);
 });

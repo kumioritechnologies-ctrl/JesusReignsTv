@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
+import { useCaptcha } from '@/lib/captcha';
 import { safeNextPath } from '@/lib/auth';
 import { Button, FormMessage, Seo, TextField } from '@/components/ui';
 import { AuthShell, inlineLink } from './components/AuthShell';
@@ -17,6 +18,7 @@ export default function LoginPage() {
   const next = safeNextPath(params.get('next'));
   const [formError, setFormError] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
+  const captcha = useCaptcha();
 
   const {
     register,
@@ -31,7 +33,14 @@ export default function LoginPage() {
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null);
     setUnconfirmed(null);
-    const { error } = await supabase.auth.signInWithPassword({ email: values.email, password: values.password });
+    const check = captcha.take();
+    if (!check.ok) return;
+    const { error } = await supabase.auth.signInWithPassword({
+      email: values.email,
+      password: values.password,
+      options: { captchaToken: check.token },
+    });
+    captcha.reset();
     if (error) {
       if (isEmailNotConfirmed(error)) {
         setUnconfirmed(values.email);
@@ -97,6 +106,8 @@ export default function LoginPage() {
               </div>
             )}
           </div>
+
+          {captcha.widget}
 
           <Button type="submit" size="lg" loading={isSubmitting} className="w-full sm:w-auto sm:self-start">
             Sign in

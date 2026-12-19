@@ -68,7 +68,7 @@ Key: **R** = read, **I** = insert, **U** = update, **D** = delete. "own" means t
 | `prayer_request_notes` | — | — | prayer: R/I; D own note (leadership: any) | — |
 | `testimonies` | I (forced safe; no `image_path`) | I; R own; U own while `pending`; D own | prayer: R/U/D (cannot attach or change `image_path`/`video_url`, only clear them) | — |
 | `public_testimonies` (view) | R | R | R | — |
-| `newsletter_subscribers` | — (only the RPC `subscribe_newsletter`) | same | members: R/I/U/D (cannot re‑subscribe an opted‑out address or change `consent_at`) | — |
+| `newsletter_subscribers` | — (only the RPCs `subscribe_newsletter` / `confirm_newsletter`) | same | members: R/I/U/D (cannot subscribe or confirm an address, or change `consent_at`) | — |
 | `contact_submissions` | I (forced safe) | I | members: R/U/D | — |
 | `announcements` | R published `public` | R published `public`, `members`; `partners` if an active partner | content: all | — |
 | `member_resources` | — (R published `public` only) | R published by audience | content: all | — |
@@ -151,11 +151,16 @@ Key: **R** = read, **I** = insert, **U** = update, **D** = delete. "own" means t
   - This is deliberately a definer view (not `security_invoker`), so anon never touches the base table. The Supabase linter will flag it as a "security definer view"; that is intended.
 
 ### 4.5 Community and content
-- **`newsletter_subscribers`** `(email unique, full_name, user_id, status subscribed|unsubscribed, source, consent_at, unsubscribe_token, unsubscribed_at)`.
-  - Visitors and members subscribe **only** through the RPC `subscribe_newsletter` (no client INSERT except member managers). It is idempotent and returns the same empty result whatever the state of the address, so it does not reveal whether an address is on the list.
-  - A new address is subscribed (single opt‑in; see docs/SECURITY.md). An address that already exists is changed **only** when the caller is signed in with that address verified: then an opt‑out is reversed with a fresh `consent_at` and the row is linked to the account. Anyone else changes nothing and no email is sent, so a stranger cannot override an opt‑out or forge consent.
-  - No client, staff included, can flip `unsubscribed` back to `subscribed` (`42501`) or change `consent_at`.
-  - Unsubscribe links use `unsubscribe_newsletter(token)`.
+- **`newsletter_subscribers`** `(email unique, full_name, user_id, status pending|subscribed|unsubscribed, source, consent_at, confirmed_at, unsubscribe_token, unsubscribed_at)`.
+  - Visitors and members subscribe **only** through the RPC `subscribe_newsletter` (no client INSERT except member managers, whose rows are forced to `pending`). It is idempotent and returns the same empty result whatever the state of the address, so it does not reveal whether an address is on the list.
+  - **Double opt‑in.** A new address is stored as `pending` and emailed a confirmation link (`newsletter_confirm`); `confirm_newsletter(token)` sets `subscribed`, `consent_at` and `confirmed_at`. A `pending` or `unsubscribed` address that asks again is emailed a new link and its row is otherwise unchanged, so a stranger cannot override an opt‑out or forge consent. The signed‑in, verified owner of an address is subscribed at once (their address is already proven).
+  - **`newsletter_confirmations`** `(subscriber_id pk, token_hash, expires_at, used_at, created_at)`: one current link per subscriber. Only the SHA‑256 hash of the token is stored; it expires after 48 hours, works once, and a new one is issued at most every 10 minutes. RLS on, no policies (no client access).
+  - No client, staff included, can set `subscribed` or `pending` (`42501`) or change `email`, `consent_at` or `confirmed_at`. Staff can only unsubscribe or delete.
+  - Unsubscribe links use `unsubscribe_newsletter(token)` / `unsubscribe_email_list(token, 'newsletter')`.
+  - `purge_unconfirmed_newsletter(max_age_days)` (service role) deletes `pending` rows older than the period with no valid link.
+- **`event_change_notices`** `(event_id, change cancelled|postponed|reinstated|changed, date_changed, venue_changed, recipients, created_by, created_at)`: written only by the trigger `events_notify_registrants`, which also queues one `event_update` email per current registration (docs/EMAILS.md §4c). Read: event staff.
+- **`ministry_updates`** `(id, subject, body, audiences text[], status queueing|queued, recipient_count, queued_count, cursor_email, created_by, created_at, completed_at)`: one row per bulk email sent from `/admin/updates`. Read: super/ministry administrators (`can_send_updates()`); written only by `send_ministry_update` and the queueing functions; audited (domain `newsletter`). docs/EMAILS.md §4b.
+- **`email_list_tokens`** `(token, user_id | partner_id)`: the unsubscribe token for a member's or partner's update preferences. No client access.
 - **`contact_submissions`** `(full_name, email, phone?, subject?, message 5..5000, status new|in_progress|resolved|spam, handled_by, handled_at, staff_notes)`.
 - **`announcements`** `(title, body, audience public|members|partners, is_published, published_at, expires_at, is_pinned)`.
 - **`member_resources`** `(title, description, resource_type document|video|audio|link, url | storage_path, audience, is_published, sort_order)`.
@@ -173,6 +178,9 @@ Key: **R** = read, **I** = insert, **U** = update, **D** = delete. "own" means t
   - Columns: `frequency monthly|annual`, `status pending|active|paused|past_due|cancelled`, `provider_subscription_id` (a public reference), `next_billing_date`, `started_at`, `last_payment_at`, `failure_count`, `cancel_requested_at`, `cancelled_at`, `cancellation_reason`, and the amount, category and project.
 - **`subscription_provider_tokens`** `(subscription_id pk, provider, token)`: the gateway billing tokens (for example the PayFast token). Only `service_role` can access it.
 - **`payment_events`** `(provider, event_id, event_type, donation_id, subscription_id, payload, signature_verified, received_at, processed_at, processing_error)`. **UNIQUE (provider, event_id)** gives webhook idempotency.
+  - Payments operations (migration `20261220100000_payments_ops.sql`, PAYMENTS.md §6.2–6.3): `attention_notified_at` (finance was emailed about it), `handled_at`, `handled_by` (→ `auth.users`), `handled_note` (finance marked it as dealt with; written only by `admin-finance`).
+  - `donations.abandoned_at` / `subscriptions.abandoned_at`: set once when the reconcile job closes a checkout nobody paid (status `cancelled`). The donation lifecycle allows `cancelled → paid` only for such rows, so a late genuine notification still counts.
+  - Functions, all SECURITY DEFINER with an empty `search_path` and executable by `service_role` only: `expire_abandoned_gifts(interval, int)`, `queue_payment_attention_alerts(interval, int)`, `link_guest_gifts(uuid)` (attaches gifts given without an account to the account whose CONFIRMED email matches; run by the triggers `on_auth_user_email_verified_insert` / `_update` on `auth.users`). `admin_donation_totals` / `admin_subscription_totals` accept `p_status = 'abandoned'`.
   - The trigger `payment_events_redact` moves the payload keys `token` and `signature` into **`payment_event_secrets`** `(payment_event_id pk → payment_events on delete cascade, fields jsonb, created_at)` on every insert/update, so finance staff never see billing tokens or the passphrase‑derived signature. `payment_event_secrets` is `service_role` only; re‑processing merges it back (PAYMENTS.md §6).
 - **`checkout_attempts`** `(id bigint identity, bucket, attempted_at)`: the `create-checkout` rate‑limit ledger (PAYMENTS.md §2). `bucket` is `ip:<sha256>` or `email:<sha256>` (no clear‑text personal data). No client privileges; `service_role` may read and delete; rows are added only by `take_checkout_slot` (§6), which also purges rows older than a day.
 - **`refund_requests`** `(donation_id, requested_by, reason, amount_cents? (null = full), status requested|approved|rejected|processed, reviewed_by, reviewed_at, review_note, processed_at, provider_refund_id)`. Only one open request (`requested` or `approved`) is allowed per donation.
@@ -185,6 +193,12 @@ Key: **R** = read, **I** = insert, **U** = update, **D** = delete. "own" means t
   - It stores **which** columns changed, never their values. `summary` is a display‑safe label (a video title, an event title, a receipt number); it is null for prayer requests, members and other sensitive rows.
   - RLS returns only the rows whose `domain` the caller can access: content, members, newsletter and contact go to members/content staff; media to media; events to events; prayer and testimonies to prayer; finance to finance; roles to super_admin.
   - Feed query: `from('audit_log').select('*').order('occurred_at', { ascending: false }).limit(20)`.
+- **`staff_invitations`**: one row per invited email address (`email` unique, lower case; `role` null or the staff role granted with it; `user_id`, `invited_by`, `last_sent_at`, `send_count`, `accepted_at`).
+  - Written only by `record_staff_invitation(p_actor, p_email, p_user_id, p_role)` (service role, called by the `admin-invite-staff` function), which also grants the role and writes the `roles` audit entry with the inviter as actor.
+  - `accepted_at` is set by a trigger when the invited account's email becomes confirmed. RLS: `super_admin` may select; no browser writes.
+- **`submission_limits`**: one row per public form (`form` pk: `prayer_request | contact | testimony | partnership_offer | event_registration | newsletter`) with the flood limits (`per_sender_max/window`, `overall_max/window`, and for events `per_event_max/window`, `guest_hold_min_places`, `guest_hold_capacity_percent`, `guest_open_events_max`) and the `require_captcha` switch (default false). RLS: `super_admin` may select and update; nobody inserts or deletes. Enforced by `submission_guard` (below); docs/SECURITY.md "Abuse protection" explains each number.
+- **`captcha_passes`** `(id, form, subject_hash, created_at, expires_at, used_at)`: proof that the `captcha-pass` edge function verified a CAPTCHA token for one specific submission (the hash covers form, address, event and text). Valid once, for 10 minutes. RLS on, no policies (no client access). Written by `issue_captcha_pass(form, email?, body?, event_id?)` (service role only), spent by `submission_guard`.
+  - `submission_guard(_form, _email, _body, _event_id?, _places?, _status?)` is not callable by clients. It runs from the `*_zz_submission_guard` insert triggers on `prayer_requests`, `contact_submissions`, `testimonies`, `partnership_offers` and `event_registrations`, and from `subscribe_newsletter`. It raises `PT429` (HTTP 429; `details` = `rate_limited:sender|overall|event|guest_places|guest_events`) when a limit is reached and `PT403` (`details` = `captcha_required`) when a required pass is missing. Staff, the service role and the database owner are exempt; members with a confirmed address are subject to the per-sender limit only.
 - **`email_outbox`**: see §8.
 
 ## 5. Enums
@@ -204,6 +218,12 @@ Call them as `supabase.rpc(name, args)`. The argument names below are exact. Err
 | `get_event_registration_counts` | `target_event_id` | `[{ registered_attendees, waitlisted_attendees, capacity }]` | anyone |
 | `subscribe_newsletter` | `email, full_name?, source? ('website')` | void (idempotent; changes an existing address only for its verified owner, §4.5) | anyone |
 | `unsubscribe_newsletter` | `token (uuid)` | boolean | anyone |
+| `confirm_newsletter` | `token (64 hex)` | text: `confirmed`, `expired` or `invalid` | anyone |
+| `unsubscribe_email_list` | `token (uuid), list? ('newsletter'\|'ministry'\|'events'\|'partners')` | boolean (true if something was switched off) | anyone |
+| `count_ministry_update_recipients` | `audiences text[]` | integer (addresses, de‑duplicated) | super/ministry admin |
+| `send_ministry_update` | `update_id, subject, body, audiences, expected_recipients` | the `ministry_updates` row. `P0001` with hint `recipient_count_changed` or `no_recipients` | super/ministry admin |
+| `get_ministry_update_delivery` | `update_ids uuid[]` | rows `update_id, waiting, sent, failed, not_sent` | super/ministry admin |
+| `queue_ministry_update_batches`, `purge_email_outbox`, `purge_unconfirmed_newsletter`, `email_list_still_wanted`, `ministry_update_recipients`, `newsletter_issue_confirmation` | — | used by the email worker and triggers | service role only |
 | `get_my_roles` | — | `app_role[]` | anyone (empty for non‑staff) |
 | `has_role` / `has_any_role` / `is_staff` / `can_manage_*` / `is_super_admin` / `is_active_partner` | see §2 | boolean | anyone (about themselves) |
 | `current_user_verified_email` | — | text: the caller's auth email once it is confirmed, else null. Used where owning an address grants something (newsletter re‑subscribe, event registration) | authenticated |
@@ -224,7 +244,7 @@ Every stats RPC also works for `service_role`. The functions that return a singl
 
 | Key | Value shape |
 |---|---|
-| `home.hero` | `{ headline, supporting_text, background_image_url, background_video_url, primary_cta:{label,href}, secondary_cta, tertiary_cta }` |
+| `home.hero` | `{ headline, supporting, image, video_url }` |
 | `home.vision` | `{ title, body, image_url }` |
 | `home.visionary` | `{ title, name, roles[], short_bio, portrait_url }` |
 | `home.membership` · `home.partnership` | `{ title, body }` |
@@ -232,12 +252,16 @@ Every stats RPC also works for `service_role`. The functions that return a singl
 | `founder.biography` | `{ name, roles[], story, calling, ministry_journey, vision, mandate, portrait_url }` |
 | `partnership.page` | `{ title, intro, non_financial_intro }` |
 | `giving.eft_details` | `{ enabled, bank_name, account_name, account_number, branch_code, reference_hint }` (hide the section while `enabled` is false) |
-| `contact.details` | `{ email, phone, address, office_hours }` |
-| `social.links` | `{ youtube, facebook, instagram, x, tiktok }` (hide any that are null). YouTube is seeded with the channel the ministry owner supplied (https://www.youtube.com/@JesusReignsTv); the rest are null. The footer reads `site.social` (registry defaults: YouTube as above, others `''`). |
-| `policies.privacy` · `policies.terms` · `policies.donation` | `{ title, body, version }` |
-| `seo.defaults` | `{ site_name, title_template, default_description, og_image_url }` |
+| `site.contact` | `{ email, phone, address, office_hours }` |
+| `site.social` | `{ youtube, facebook, instagram, x, tiktok }` (an empty one is not shown). YouTube is seeded with the channel the ministry owner supplied (https://www.youtube.com/@JesusReignsTv); the rest are `''`. |
+| `policies.privacy` · `policies.terms` · `policies.donation` | `{ title, version, adopted_on, text }` |
+| `site.seo` | `{ description, image }`: default meta description and share image; empty means the values in `src/lib/seoDefaults.ts` |
 
-Rows with `is_placeholder = true` still need real copy from the ministry. Admins can add new keys freely; a key must match `^[a-z0-9][a-z0-9_.-]{1,99}$`.
+`src/lib/content/registry.ts` is the list of keys and fields the website reads (it has more than this table, and exact field
+names for every block); `src/lib/content/seed.test.ts` fails if `seed.sql` writes a key or field that is not in it. Empty
+strings mean "use the website's built-in text". Migration `20261220120001_site_content_keys.sql` moved the older key names
+(`contact.details`, `social.links`, `seo.defaults`, policy `body`, hero `supporting_text`) to these, only where the new key or
+field did not exist yet. Rows with `is_placeholder = true` still need real copy from the ministry. Admins can add new keys freely; a key must match `^[a-z0-9][a-z0-9_.-]{1,99}$`.
 
 ## 8. Email outbox (`email_outbox`)
 
@@ -251,7 +275,10 @@ Rows are `template_key, recipient_email, recipient_name, payload jsonb, status p
 | `account_deletion_requested` | `request_account_deletion()` | `{ requested_at }` |
 | `prayer_request_received` | A prayer request was inserted and an email is known (the given one, else the member's) | `{ prayer_request_id, category, follow_up_permitted }` |
 | `testimony_received` | A testimony was inserted and an email is known | `{ testimony_id, title, consent_to_publish }` |
-| `newsletter_welcome` | Someone subscribes or re‑subscribes | `{ unsubscribe_token }`. The link is `/newsletter/unsubscribe?token=…`, which calls `unsubscribe_newsletter` |
+| `newsletter_confirm` | A new, unconfirmed or unsubscribed address asks to subscribe | `{ confirm_token, expires_at }`. The link is `/newsletter/confirm?token=…`, which calls `confirm_newsletter` |
+| `newsletter_welcome` | A subscription is confirmed (or a verified member subscribes their own address) | `{ unsubscribe_token }`. The link is `/newsletter/unsubscribe?token=…`, which calls `unsubscribe_newsletter` |
+| `event_update` | Staff cancel, postpone, reinstate or move a published event (docs/EMAILS.md §4c) | the registration and event snapshot plus `change`, `date_changed`, `venue_changed` and `previous_*` fields |
+| `ministry_update` | `send_ministry_update` / `queue_ministry_update_batches` | `{ update_id, list, unsubscribe_token }` |
 | `event_registration_confirmation` | An event registration was inserted | `{ registration_id, registration_status ('registered'\|'waitlisted'), attendees_count, event_id, event_title, event_slug, starts_at, ends_at, timezone, is_online, venue_name, address, city, country, contact_email, contact_phone }` |
 
 **Edge functions enqueue the donation emails.** Suggested keys:
@@ -310,7 +337,8 @@ The buckets are created by the last migration. That migration is skipped cleanly
   - Write them as `await supabase.from('prayer_requests').insert({...})` **without `.select()`**. Anon has no SELECT policy, so `.select()` or `return=representation` fails with `42501`.
   - A signed‑in member *can* use `.select()` on their own rows.
   - Do not send `status`, `user_id` or reviewer fields; they are overwritten anyway.
-- **Newsletter:** use `supabase.rpc('subscribe_newsletter', { email, full_name })`. It never errors on duplicates.
+- **Flood limits and CAPTCHA on those inserts:** any of them (and `subscribe_newsletter`) can fail with `PT429` (a limit was reached) or, when the CAPTCHA is switched on, `PT403`. Show `abuseErrorMessage(err, 'prayer request')` from `@/lib/captcha`; call `ensureCaptchaPass(token, { form, email, body, eventId })` with exactly the values being inserted before the insert, and take the token from `useCaptcha({ skip: !!user })`.
+- **Newsletter:** use `supabase.rpc('subscribe_newsletter', { email, full_name })`. It never errors on duplicates. The address must then be confirmed with the emailed link (`/newsletter/confirm`).
 - **Event registration errors:**
   - `23505`: you are already registered (your own registration). A duplicate made with somebody else's address is accepted silently, so a member's `.insert(row).select('status')` must use `.maybeSingle()`: no row back means nothing was stored.
   - `P0001`: registration closed (the message explains why).

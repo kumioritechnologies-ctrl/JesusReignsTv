@@ -164,13 +164,13 @@ All in the dashboard under **Authentication**.
 |---|---|---|
 | Email provider | enabled; **Confirm email ON** | Owning an email address is decided by its confirmation; with this off, anyone could sign up with someone else's address and take over their event registration or newsletter subscription (docs/SECURITY.md). |
 | **Site URL** | `<site>` (e.g. `https://www.example.org`, no trailing slash) | The email templates build their links from it (`{{ .SiteURL }}/auth/confirm?...`). If it is wrong, every confirmation and reset link is wrong. |
-| **Redirect URLs** (allow-list) | `<site>/**` (add the staging site too if it shares the project) | The app asks Auth to send people back to `/auth/confirm` and `/reset-password` on the site. |
+| **Redirect URLs** (allow-list) | `<site>/**` (add the staging site too if it shares the project) | The app asks Auth to send people back to `/auth/confirm`, `/reset-password` and `/invitation` on the site. |
 | **Minimum password length** | **8** | The website asks for at least 8 characters on sign-up, reset and change; set the server to the same so both agree. If you also add character requirements, the website will show the server's error message rather than explaining the rule in advance. |
 | **Secure password change** | ON | Requires a recent sign-in to change a password. The change-password form already signs the member in again with their current password before changing it, so it should work with this on. (Not testable locally: confirm once on staging.) |
 | **Secure email change** | ON (the default) | Matches the local setup: both old and new addresses confirm an email change. |
 | **Leaked password protection** ("prevent use of leaked passwords") | ON, if your plan offers it | Rejects passwords known from data breaches. The website has only a small built-in list of common passwords. |
 | **SMTP settings** | a custom SMTP provider (e.g. the same provider as the app's email, using the ministry's domain) | The built-in Supabase mailer is for testing only and sends very few emails per hour. After switching, review **Rate limits** for emails. |
-| CAPTCHA | leave **OFF** for now | The website has no CAPTCHA widget, so turning on Auth CAPTCHA would make every sign-up and sign-in fail. See §13. |
+| CAPTCHA | leave **OFF** until §13 is done | The website sends a CAPTCHA token only when it was built with `VITE_TURNSTILE_SITE_KEY`. Turning Auth CAPTCHA on before that makes every sign-up and sign-in fail. §13 has the order. |
 | Phone, anonymous sign-ins, social logins | off | Not used by the app. |
 
 ### Email templates
@@ -184,9 +184,13 @@ template's own `<title>`; the local stack cannot set subjects, so these have not
 | Reset password | `supabase/templates/recovery.html` | Reset your password |
 | Magic link | `supabase/templates/magic_link.html` | Your sign-in link |
 | Change email address | `supabase/templates/email_change.html` | Confirm your new email address |
+| Invite user | `supabase/templates/invite.html` | You have been invited to Jesus Reigns TV |
 
-There is no "Invite user" template: staff are not invited by email; they create a free account and a super administrator grants
-them a role (§10, ADMIN-GUIDE.md). After saving, sign up with a test address and check the email's look and that its button
+The "Invite user" email is sent when a super administrator invites someone from **Staff roles** (ADMIN-GUIDE.md §20). Its
+button opens `<site>/invitation?flow=invite&type=invite&token_hash=...`, where the person chooses their own password. The
+template must be pasted in: with Supabase's built-in invite template the link still works (it returns to `<site>/invitation`
+through the Auth server), but the email is unbranded. The local stack was not restarted to load this template, so the branded
+invite email has not been seen in an inbox; send one invitation on staging and check it. After saving, sign up with a test address and check the email's look and that its button
 opens `<site>/auth/confirm?...` and confirms the account.
 
 ## 6. Storage buckets
@@ -217,6 +221,7 @@ There are two separate places, and they must never be mixed:
 |---|---|---|
 | `VITE_SUPABASE_URL` | `https://<ref>.supabase.co` | required; the build fails loudly without it |
 | `VITE_SUPABASE_ANON_KEY` | the anon (public) key | required |
+| `VITE_TURNSTILE_SITE_KEY` | the Turnstile **site** key | optional. Leave it unset and there is no CAPTCHA anywhere. Set it only as part of §13: with it set and the `captcha-pass` function not deployed, visitors who are not signed in cannot send the public forms |
 | `VITE_SITE_URL` | `<site>` | used for email-link return addresses and to make the social preview image URL absolute; build without it and link previews on Facebook/WhatsApp may have no image |
 
 Build on the host or in CI with these set as environment variables. If you build on a developer's machine, note that Vite also
@@ -242,6 +247,8 @@ automatically; do not set them.
 |---|---|---|
 | `SITE_URL` | yes | `<site>`. Used for links in emails, PayFast return/cancel pages, and as the only origin allowed to call the functions from a browser (CORS). |
 | `ALLOWED_ORIGINS` | no | Comma-separated list of browser origins allowed to call the functions, if more than one (e.g. staging). When set it replaces `SITE_URL` for this check. If the site answers on both `www.` and the bare domain, redirect one to the other at the host instead. |
+| `GUEST_LINK_SECRET` | for guest links | At least 32 random characters (`openssl rand -hex 32`), different from `CRON_SECRET`. Signs the "stop my regular gift" link for givers without an account (PAYMENTS.md §4.1). Without it no link is sent. Changing it cancels every link already sent. |
+| `ABANDONED_GIFT_DAYS` | no (7) | Days before an unpaid checkout is closed as abandoned (PAYMENTS.md §6.2). |
 | `CRON_SECRET` | yes | At least 32 random characters (`openssl rand -hex 32`). The scheduler sends it; the same value goes into the database Vault in §9. |
 | `EMAIL_PROVIDER` | yes | `resend` (recommended) or `smtp`. |
 | `EMAIL_FROM` | yes | e.g. `Jesus Reigns TV <no-reply@mail.example.org>`, on a domain verified with the provider (SPF + DKIM; add DMARC). |
@@ -261,11 +268,12 @@ automatically; do not set them.
 | `PAYFAST_VALIDATE_TIMEOUT_MS`, `PAYFAST_ITN_DEADLINE_MS` | no | Defaults 5000 / 8000. |
 | `CLIENT_IP_HEADER`, `CLIENT_IP_TRUSTED_HOPS` | must be confirmed | How the functions find the caller's real IP address (§14 step 6). |
 | `GIVING_MIN_CENTS`, `GIVING_MAX_CENTS` | no | Defaults R10 and R500 000. If changed, change `src/features/giving/money.ts` to match. |
+| `TURNSTILE_SECRET_KEY` | with the CAPTCHA | The Turnstile **secret** key (Cloudflare dashboard). Used only by `captcha-pass` (§13). The same value is also pasted into Supabase Auth's CAPTCHA settings. |
 | `CHECKOUT_LIMIT_PER_IP`, `CHECKOUT_LIMIT_PER_EMAIL`, `CHECKOUT_LIMIT_WINDOW_SECONDS` | no | Checkout rate limit; defaults 10 per IP / 5 per email per 10 minutes. |
 
 **Must never reach the website** (never in a `VITE_` variable, never in `public/`, never in the repository): the service_role
 key, the database password, `JWT_SECRET`, `CRON_SECRET`, every `PAYFAST_*` credential (merchant key, passphrase), `RESEND_API_KEY`,
-`SMTP_PASS`.
+`SMTP_PASS`, `TURNSTILE_SECRET_KEY` (the Turnstile *site* key is public and does go in a `VITE_` variable).
 
 ## 8. Deploy the edge functions
 
@@ -277,22 +285,30 @@ Deploy **each function by name**. Running `supabase functions deploy` without a 
 | `create-checkout` | on (default) | the Give page, visitors and members | starts a gift and returns the signed PayFast form |
 | `payment-status` | on | the "thank you" return page | reads a gift's status by its reference |
 | `manage-subscription` | on | a member, from My giving | cancels the member's own recurring gift at PayFast |
-| `admin-finance` | on | finance staff | records bank transfers and refunds, approves/declines refund requests, cancels recurring gifts, retries failed notifications |
+| `admin-finance` | on | finance staff | records bank transfers and refunds, approves/declines refund requests, cancels recurring gifts, retries failed notifications and marks them handled |
+| `guest-subscription` | on | a giver without an account, from the link in their receipt email | shows and stops that one regular gift; needs the secret `GUEST_LINK_SECRET` |
 | `admin-delete-member` | on | ministry / super administrators | deletes an account whose owner asked for deletion |
+| `admin-invite-staff` | on | super administrators, from Staff roles | invites a person by email (Auth admin API with the service role key), optionally granting a staff role; the caller's super administrator role is checked inside the function; needs `SITE_URL` |
+| `captcha-pass` | on | the public forms, only when the CAPTCHA is switched on (§13) | checks a Turnstile token with Cloudflare and records a one-time pass for that submission; needs `TURNSTILE_SECRET_KEY` |
+| `sitemap` | **off** | search engines, through the web host's `/sitemap.xml` proxy (§12) | returns the live sitemap from published videos and events; reads public data only, with the anon key |
 | `payfast-itn` | **off** | PayFast's servers, and the scheduler (`/reconcile`) | payment notifications; authenticated by signature, source IP, merchant id and a check back with PayFast |
 | `process-email-outbox` | **off** | the scheduler; mail apps' one-click unsubscribe | sends queued emails; authenticated by `CRON_SECRET` |
 | `dev-mock-gateway` | — | — | **Never deploy.** A fake PayFast for local development. It refuses to run unless `PAYFAST_MODE=mock` and the Supabase URL is local, but it must still not be on the server. |
 
 "On" means Supabase rejects a request that does not carry a valid Supabase token (the anon key counts, so anonymous visitors
-can still give). `supabase/config.toml` already sets `verify_jwt = false` for the two webhook functions; pass the flag explicitly
+can still give). `supabase/config.toml` already sets `verify_jwt = false` for the two webhook functions and `sitemap`; pass the flag explicitly
 as well so it cannot be missed:
 
 ```bash
 supabase functions deploy create-checkout
 supabase functions deploy payment-status
 supabase functions deploy manage-subscription
+supabase functions deploy guest-subscription
 supabase functions deploy admin-finance
 supabase functions deploy admin-delete-member
+supabase functions deploy admin-invite-staff
+supabase functions deploy captcha-pass
+supabase functions deploy sitemap --no-verify-jwt
 supabase functions deploy payfast-itn --no-verify-jwt
 supabase functions deploy process-email-outbox --no-verify-jwt
 ```
@@ -317,7 +333,8 @@ curl -s -o /dev/null -w "%{http_code}\n" https://<ref>.supabase.co/functions/v1/
 
 Nothing sends email directly: actions put a row in the `email_outbox` table, and the `process-email-outbox` function sends what
 is waiting. Supabase's **pg_cron** (runs SQL on a timetable) and **pg_net** (lets SQL make web requests) call it every minute.
-A second job calls `payfast-itn/reconcile` every 5 minutes to retry payment notifications that failed for a temporary reason.
+A second job calls `payfast-itn/reconcile` every 5 minutes to retry payment notifications that failed for a temporary reason,
+close checkouts nobody paid after 7 days, and email finance staff about notifications that need attention (PAYMENTS.md §6.1–6.3).
 
 Run this **once in the SQL Editor**. Do not put it in a migration: it contains the project URL and refers to a secret.
 
@@ -362,10 +379,11 @@ select status_code, left(content::text, 200) from net._http_response order by cr
 To stop a job: `select cron.unschedule('process-email-outbox');`. If you change `CRON_SECRET`, update the Vault secret too
 (`vault.update_secret`), or every run will get 401.
 
-**Optional retention jobs (ministry decision, POPIA minimisation).** These are recommended in docs/EMAILS.md §12 and
-docs/SECURITY.md but not set up:
-- delete sent and cancelled outbox rows after a period the privacy policy states (they contain email addresses), e.g.
-  `delete from email_outbox where status in ('sent','cancelled') and updated_at < now() - interval '90 days'`;
+**Retention jobs (ministry decision, POPIA minimisation).**
+- sent and cancelled outbox rows (they contain email addresses) and newsletter sign-ups that were never confirmed are
+  deleted by `POST /functions/v1/process-email-outbox/maintenance`. **Schedule it once a day** with the SQL in docs/EMAILS.md
+  §7 ("maintenance once a day"); until then nothing is deleted. Set the function secrets `EMAIL_RETENTION_DAYS` (default 90)
+  and `NEWSLETTER_PENDING_DAYS` (default 30) to the periods the privacy policy states;
 - delete abandoned `pending` donations and subscriptions after a period finance agrees (they keep the donor's name, email and
   phone). docs/SECURITY.md "Retention of abandoned checkouts" describes the conditions; test the delete on staging first.
 
@@ -399,14 +417,15 @@ Host settings, whichever host you use:
    `SITE_URL` set.
 2. **Single-page-app fallback:** every path that is not a real file must return `/index.html` with status 200, otherwise
    opening a link such as `<site>/events/some-event` directly shows the host's 404 page.
-   - Netlify: add a `public/_redirects` file containing `/*  /index.html  200` (it is not in the repository yet).
+   - Netlify: `public/_redirects` contains `/*  /index.html  200`. Rules are matched top to bottom, so any other rule
+     (such as the sitemap proxy in §12) goes **above** that line.
    - Cloudflare Pages: serves `index.html` for unknown paths automatically when there is no `404.html` (there is none).
    - Vercel: a `vercel.json` rewrite of `/(.*)` to `/index.html`. nginx: `try_files $uri /index.html;`.
 3. **Security headers on every response.** `public/_headers` holds them for Netlify and Cloudflare Pages and is copied into
    `dist/`. Before deploying, edit its `connect-src` and replace `https://*.supabase.co wss://*.supabase.co` with your own
    `https://<ref>.supabase.co wss://<ref>.supabase.co`. On other hosts set exactly these headers (docs/SECURITY.md):
    ```
-   Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; font-src 'self' data:; connect-src 'self' https://<ref>.supabase.co wss://<ref>.supabase.co; frame-src https://www.youtube-nocookie.com https://www.youtube.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' https://www.payfast.co.za https://sandbox.payfast.co.za; manifest-src 'self'; worker-src 'self' blob:; upgrade-insecure-requests
+   Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' https: blob:; font-src 'self' data:; connect-src 'self' https://<ref>.supabase.co wss://<ref>.supabase.co; frame-src https://www.youtube-nocookie.com https://www.youtube.com https://challenges.cloudflare.com; frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self' https://www.payfast.co.za https://sandbox.payfast.co.za; manifest-src 'self'; worker-src 'self' blob:; upgrade-insecure-requests
    X-Frame-Options: DENY
    Strict-Transport-Security: max-age=31536000; includeSubDomains
    X-Content-Type-Options: nosniff
@@ -441,8 +460,22 @@ and confirm the browser reaches the PayFast page.
    (Add `-- --dry-run` to print without writing.) It must run **before** `npm run build` so both files are in `dist/`, and it
    stops without writing anything if a request fails. The sitemap is a snapshot: new videos and events appear in it only after
    the next build, so rebuild regularly (for example a nightly deploy hook on the host).
+   **Live sitemap (optional, recommended).** The `sitemap` edge function (§8) builds the same file on request from the
+   videos and events published at that moment, so nothing waits for a rebuild. Search engines must fetch it from the
+   site's own address, so let the web host pass `/sitemap.xml` on to the function. On Netlify add this line to
+   `public/_redirects`, **above** the `/*  /index.html  200` line, with your project reference:
+   ```
+   /sitemap.xml  https://<ref>.supabase.co/functions/v1/sitemap  200!
+   ```
+   (`200` makes it a proxy rather than a redirect, and `!` makes it win over the `sitemap.xml` file from the build.) The
+   line is not in the repository because it needs the hosted project's address. The function answers with
+   `Cache-Control: public, max-age=3600`, so a new video shows within about an hour; it needs the `SITE_URL` secret. Keep
+   `npm run sitemap` in the build command: without the proxy line, or on a host with no proxying, the build-time file is
+   what is served, and `robots.txt` is still written by that script. Check after deploying:
+   `curl -s <site>/sitemap.xml | head` should list `<site>/watch/...` addresses, and
+   `curl -s https://<ref>.supabase.co/functions/v1/sitemap | head` should work with no token.
 4. Submit `<site>/sitemap.xml` in Google Search Console once the site is live. `robots.txt` already keeps `/member`, `/admin`,
-   `/auth`, `/give/return` and `/newsletter/unsubscribe` out of search engines.
+   `/auth`, `/invitation`, `/give/return`, `/newsletter/unsubscribe` and `/newsletter/confirm` out of search engines.
 
 ## 13. Protection in front of the site (rate limits, bots)
 
@@ -453,10 +486,25 @@ These are required by the security audit (docs/SECURITY.md) and cannot be done i
   `POST /rest/v1/rpc/subscribe_newsletter`, `/rest/v1/prayer_requests`, `/rest/v1/testimonies`, `/rest/v1/contact_submissions`,
   `/rest/v1/partnership_offers` 5 per 10 minutes each; `POST /functions/v1/create-checkout` 10 per 10 minutes;
   `POST /functions/v1/payfast-itn` 60 per minute. Supabase does not rate-limit `verify_jwt = false` functions.
-- **Bot protection.** The forms have only a hidden "honeypot" field. Supabase Auth CAPTCHA (Turnstile or hCaptcha) is
-  recommended, **but the website does not yet send a CAPTCHA token**, so enabling it in Auth settings now would break sign-up
-  and sign-in. It needs a small front-end change first (see KNOWN-LIMITATIONS.md). A Cloudflare managed challenge on the
-  anonymous form endpoints does not need code changes.
+- **Flood limits in the database are already on** (per sender, per event and per form; docs/SECURITY.md "Abuse protection").
+  They need no set-up. To change a number, a super administrator runs, for example,
+  `update public.submission_limits set per_sender_max = 8 where form = 'prayer_request';` in the SQL editor.
+- **Bot protection (CAPTCHA), optional and off by default.** The website supports Cloudflare Turnstile on sign-up, sign-in,
+  password reset and the public forms. Switching it on needs a Cloudflare account and was **never tested against
+  Cloudflare**, so do it on staging first, in this order:
+  1. Cloudflare dashboard → Turnstile → add a widget for the site's domain(s). Note the site key and the secret key.
+  2. `supabase secrets set TURNSTILE_SECRET_KEY=<secret key>` and `supabase functions deploy captcha-pass`.
+  3. Build and deploy the website with `VITE_TURNSTILE_SITE_KEY=<site key>` (§7.1). The security check now appears on
+     the forms. Send the contact form signed out: it must succeed. (If it says the security check is not available,
+     step 2 is wrong: read the `captcha-pass` function log.)
+  4. Supabase dashboard → Authentication → Attack Protection → enable CAPTCHA protection, provider Turnstile, paste the
+     secret key. Sign up, sign in and request a password reset once each. From this moment the auth forms cannot work
+     without the site key in the build.
+  5. Make the public forms require the check: in the SQL editor, as the project owner,
+     `update public.submission_limits set require_captcha = true;` (or one `form` at a time). Send each public form
+     signed out once. A direct API call without a pass must now answer 403 with `"details":"captcha_required"`.
+  To switch it off again, undo the steps in reverse order (5, then 4, then rebuild without the site key).
+  `public/_headers` already allows Turnstile's script and frame (`https://challenges.cloudflare.com`).
 
 If the API is put behind a custom domain or proxy, update `connect-src` in the CSP, `PAYFAST_NOTIFY_URL`, and re-check the
 caller-IP setting (§14 step 6).
@@ -530,8 +578,8 @@ select jobname, status, return_message, start_time from cron.job_run_details d j
 ```
 
 - A payment notification stuck with a temporary error is retried for 7 days by the reconcile job. A finance user (or the SQL
-  above) can retry one with the `admin-finance` action `reprocess_payment_events` (docs/PAYMENTS.md §5.5); there is no button
-  for it in the admin panel yet.
+  above) can retry one from **Payment notifications** in the admin panel (`/admin/payment-events`), where notifications that
+  need a person are listed; finance staff are also emailed about them (docs/PAYMENTS.md §6.3).
 - Function logs: **Edge Functions → (function) → Logs**. The email worker logs one JSON line per email (ids, not addresses);
   `payfast-itn` logs rejected notifications.
 - Admin → Recurring giving shows **Payment problems (past due)** and **Cancellations waiting**.

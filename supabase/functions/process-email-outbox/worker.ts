@@ -104,6 +104,7 @@ export function buildOutgoing(row: OutboxRow, rendered: RenderedEmail, opts: Pic
   if (rendered.category === 'subscription' && rendered.unsubscribeToken) {
     const oneClick = new URL(opts.oneClickUnsubscribeBase);
     oneClick.searchParams.set('token', rendered.unsubscribeToken);
+    if (rendered.unsubscribeList && rendered.unsubscribeList !== 'newsletter') oneClick.searchParams.set('list', rendered.unsubscribeList);
     // RFC 2369 + RFC 8058 one-click: mailbox providers POST "List-Unsubscribe=One-Click" to this URL.
     headers['List-Unsubscribe'] = `<${oneClick.toString()}>`;
     headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
