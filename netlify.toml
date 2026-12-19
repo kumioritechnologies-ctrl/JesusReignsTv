@@ -1,0 +1,11 @@
+# Netlify build settings for the public website.
+# Everything in [build.environment] is PUBLIC by design: it is compiled into the site's JavaScript.
+# Never put the service_role key, PayFast credentials or any other secret in this file.
+[build]
+  command = "SITE_URL=$URL VITE_SITE_URL=$URL npm run sitemap && SITE_URL=$URL VITE_SITE_URL=$URL npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "22"
+  VITE_SUPABASE_URL = "https://ivnjjepjwrdqfukvswqo.supabase.co"
+  VITE_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Iml2bmpqZXBqd3JkcWZ1a3Zzd3FvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2MzE2NDEsImV4cCI6MjExMzIwNzY0MX0.uLtkv7bDqRfImuPa6S2WE5omG8Z9q7zdGdrqDcz63B0"
