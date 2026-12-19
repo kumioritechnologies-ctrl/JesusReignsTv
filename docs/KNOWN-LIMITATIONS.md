@@ -1,6 +1,6 @@
 # Known limitations — Jesus Reigns TV
 
-An honest list of what is not built, not verified, or waiting for a decision, as of the handover (18 December 2026). Each item
+An honest list of what is not built, not verified, or waiting for a decision, last updated 19 December 2026. Each item
 says why it matters and, where there is one, the way forward. Sources are the code and the other documents in `docs/`.
 
 Contents: 1 Repository state at handover · 2 Payments · 3 Email · 4 Security and privacy · 5 Hosting and platform ·
@@ -8,20 +8,23 @@ Contents: 1 Repository state at handover · 2 Payments · 3 Email · 4 Security 
 
 ---
 
-## 1. Repository state at handover
+## 1. Current state (19 December 2026)
 
-These were observed when this document was written, while other engineers were still adding end-to-end tests.
-
-| Item | Detail | Fix |
-|---|---|---|
-| `npm run typecheck` and `npm run build` fail | One error: `src/lib/auth/roles.ts(1,31): Cannot find module '@/integrations/supabase/types'`. It comes from the new `e2e/admin-access.spec.ts`, which imports `src/lib/auth/roles.ts`; that file uses the `@/` alias, which `tsconfig.node.json` (the config that covers `e2e/`) does not define. `npm run build` runs `tsc -b` first, so **no production build can be made until this is fixed**. (The website code itself type-checks: `npx tsc -p tsconfig.app.json --noEmit` passes, and `vite build` alone succeeds.) | Add `"paths": { "@/*": ["./src/*"] }` to `tsconfig.node.json`, or change the test's import. |
-| `npm run lint` fails | 3 errors: an unused variable in `e2e/giving-itn.spec.ts`, a useless assignment in `e2e/support/giving.ts`, and `react-hooks/refs` ("Cannot access refs during render") in `src/features/giving/components/PartnershipOfferForm.tsx`. | Fix each; the last one is in application code. |
-| End-to-end suite only partly run for this handover | `e2e/smoke.spec.ts` passed 47/47 (desktop). The other spec files were being written and were not run here. | Run `npm run e2e` once they are finished. |
-| Unit, database and function tests | All passing: 379 unit tests, 660 database assertions, 104 Deno tests; every function type-checks. | — |
-| Git | The repository has no commits yet. Stray screenshots (`unsub-*.png`) sit in the root and are not ignored. | Remove them before the first commit. |
-| `supabase/functions/.env` is not git-ignored | Only `dev/functions.env` and `.env.local` files are ignored. Production secrets put in `supabase/functions/.env` could be committed. | Keep production secrets outside the repository (DEPLOYMENT.md §7.2), or add the path to `.gitignore`. |
-| Database test default data path | `supabase/tests/run.sh` defaults `PG_DATA` to a temporary path specific to the machine it was written on. | Set `PG_DATA` yourself (README). |
-| Local stack only tested on Linux as root | `dev/` assumes root, `runuser` and Postgres 16 at `/usr/lib/postgresql/16/bin`. A fresh clone set-up was not re-run for this handover (the stack is shared and was already running). | — |
+| Item | Detail |
+|---|---|
+| Checks | All passing locally: type check, lint, 474 unit tests, 1178 database assertions, 171 function tests, 279 end-to-end tests (desktop and mobile), on a freshly reset database. |
+| Live website | https://jesusreignstv.netlify.app, uploaded by hand as a zip through Netlify's API. Netlify is **not** linked to the GitHub repository, so a push does not update the site. |
+| Live database and functions | Hosted Supabase project (Europe, free plan). All 27 migrations applied as the non-superuser `postgres` role; all functions deployed except `dev-mock-gateway`. |
+| Scheduled jobs | Running on the hosted project with pg_cron: email worker every minute, payment reconcile every 5 minutes, daily maintenance at 02:17 UTC. |
+| Checked on the live site | Public pages, the emailed confirmation link, sign-in and sign-out, every member page, refusal of a member at `/admin`, a testimony with a photo upload, newsletter sign-up (stored as pending with a confirmation email queued), and the "online giving is not open yet" answer. Test data was removed afterwards. |
+| Not checked on the live site | The admin area (no administrator account exists yet), giving, real email delivery, YouTube playback, staff invitations, ministry updates. |
+| No administrator | Nobody holds a staff role on the live site. The first super administrator is granted by SQL (DEPLOYMENT.md §10). |
+| Email provider | None configured on the live site. The email worker answers 500 every minute until `EMAIL_PROVIDER` is set; queued emails wait and are not lost. Consequence: newsletter confirmations, receipts, acknowledgements, event and ministry update emails are not delivered. |
+| Supabase's built-in mailer | Sign-up confirmation and password reset emails use Supabase's default sender and wording (custom templates and subjects are refused on the free plan without custom SMTP). It is limited to 2 emails an hour, and Supabase documents that it only delivers to addresses of the project's own team. Treat public sign-up as not working until custom SMTP is configured. This restriction was not verified from here. |
+| Online giving | `PAYFAST_MODE=sandbox` with no merchant details: the Give page shows the form and answers "Online giving is not open yet" on submit. |
+| Leaked-password protection | Refused by Supabase on the free plan. |
+| Netlify badge script | Netlify's free plan injects a script that the site's security policy blocks. It shows as a console error and has no effect on visitors. |
+| Local stack | `dev/` runs on Linux as root only. On a Mac use the Supabase CLI with Docker instead; that path has not been tried. |
 
 ## 2. Payments
 
@@ -100,38 +103,29 @@ These were observed when this document was written, while other engineers were s
   can hold registrations for 3 upcoming events. Confirming guest places by email, with unconfirmed places expiring, is not
   built (docs/SECURITY.md has the design); it needs a working email provider and scheduler. Events of 10 places or fewer get
   no protection from the hourly rule.
-- **react-router advisories are open.** 6.30.6 is affected by advisories fixed only in React Router 7; the one user-controlled
-  redirect (`?next=` after sign-in) is guarded. Plan the v7 upgrade (docs/SECURITY.md).
 - **Account deletion keeps prayer requests and testimonies** with the name and email typed on them (only the account link is
   removed), and an approved testimony stays public. The ministry should decide whether deletion should also anonymise or
   unpublish them.
 - **Hosted Auth settings that could not be tested locally:** secure password change (reauthentication), leaked-password
   protection, minimum length 8 on the server (the local server uses 6; the website enforces 8).
-- **`public/_headers` contains a wildcard Supabase origin** (`https://*.supabase.co`) that must be replaced with the project's
-  own before deploy.
 - **Security headers and the SPA fallback depend on the host** being configured as in DEPLOYMENT.md §11.
 
 ## 5. Hosting and platform
 
-- **Migrations have only been applied as a database superuser** (locally `postgres` is a superuser; on hosted Supabase it is
-  not). Nothing in them obviously needs a superuser, but triggers on `auth.users` and the storage policies must be checked after
-  the first `supabase db push` (DEPLOYMENT.md §4.3).
-- **Nothing has been deployed** to hosted Supabase or a web host; the Supabase CLI deploy commands in DEPLOYMENT.md were not run.
 - **Only the legacy JWT anon/service_role keys are supported and tested.** The newer publishable/secret keys were not tried.
 - **No Realtime.** Nothing is pushed live. Instead the admin panel re-reads its data when you return to the browser tab, and
   about once a minute for the dashboard figures, prayer requests, testimonies, contact messages, event registrations and
   gifts while the tab is open and visible. A new item can therefore take up to a minute to appear. The public and member
   pages do not do this (loaded data is reused for 60 seconds). The payment return page checks the gift's status
   repeatedly until it is confirmed.
-- **Scheduled jobs have never run on a timer.** The local stack has no pg_cron/pg_net; the email worker and reconcile job were
-  run by hand. The SQL in DEPLOYMENT.md §9 has not been executed anywhere.
 - **YouTube could not be reached from the build environment**, so video playback, thumbnails and the YouTube parts of the
   security policy were never seen working. Check once on staging.
 - **Social link previews are the same for every page.** Crawlers do not run JavaScript, so a shared video or event link shows
   the site's default title, description and image (docs/SECURITY.md "Link previews").
-- **The sitemap is a snapshot made at build time unless the proxy line is added.** The `sitemap` edge function serves a live
-  one, but the web host must be told to pass `/sitemap.xml` to it (DEPLOYMENT.md §12; the line needs the hosted project's
-  address, so it is not in the repository). The function has only run on the local stack.
+- **The sitemap is a snapshot made at build time.** The `sitemap` edge function serves a current one and is deployed, but
+  Supabase returns it as `text/plain` on the default project address (checked on the live project), so the web host proxy line
+  in DEPLOYMENT.md §12 is not used. It becomes usable with a custom domain for the Supabase project or another proxy that sets
+  the content type.
 - **Unknown addresses return the app with HTTP 200** (the page says "not found" and is not indexed) rather than a 404 status.
 - **Storage features not available locally** (image transformations, resumable uploads, move/copy) are not used by the app, but
   storage behaviour on the hosted service was not tested.

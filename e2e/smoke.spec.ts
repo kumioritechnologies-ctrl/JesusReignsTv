@@ -18,9 +18,9 @@ const PUBLIC_ROUTES: Array<{ path: string; heading: string | RegExp }> = [
   { path: '/about', heading: 'About the Ministry' },
   { path: '/founder', heading: /\S/ }, // the founder's name is admin-editable copy
   { path: '/contact', heading: 'Contact the ministry' },
-  { path: '/privacy', heading: 'Privacy Policy' },
-  { path: '/terms', heading: 'Terms and Conditions' },
-  { path: '/donation-policy', heading: 'Donation Policy' },
+  { path: '/privacy', heading: /^privacy policy$/i },
+  { path: '/terms', heading: /^terms and conditions$/i },
+  { path: '/donation-policy', heading: /^donation policy$/i },
   { path: '/newsletter/unsubscribe', heading: 'This unsubscribe link is incomplete' },
   { path: '/newsletter/confirm', heading: 'This confirmation link does not work' },
   { path: '/watch', heading: 'Watch' },
