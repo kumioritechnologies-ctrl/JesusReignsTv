@@ -12,3 +12,4 @@ Disallow: /newsletter/confirm
 Allow: /
 
 # The Sitemap line is written by scripts/generate-sitemap.mjs, which knows the site's address.
+Sitemap: https://jesusreignstv.netlify.app/sitemap.xml
