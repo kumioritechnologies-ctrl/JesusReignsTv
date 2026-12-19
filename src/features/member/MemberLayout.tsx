@@ -34,7 +34,7 @@ export default function MemberLayout() {
     setSigningOut(true);
     try {
       await signOut();
-      navigate('/', { replace: true });
+      await navigate('/', { replace: true });
       toast.success('You have signed out.');
     } catch {
       setSigningOut(false);

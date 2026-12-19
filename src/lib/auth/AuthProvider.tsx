@@ -22,6 +22,21 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null);
 
+/**
+ * When a person presses "Sign out", the session ends a moment before the page that
+ * asked for it can navigate away. Without this, the guard on that page would see
+ * "no user" and send them to the sign-in page instead of letting them go home.
+ * Guards ask `justSignedOut()` and, for a short moment after a deliberate sign-out,
+ * send the visitor to the homepage instead.
+ */
+let deliberateSignOutAt = 0;
+function markDeliberateSignOut() {
+  deliberateSignOutAt = Date.now();
+}
+export function justSignedOut() {
+  return Date.now() - deliberateSignOutAt < 1500;
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [session, setSession] = useState<Session | null>(null);
@@ -72,6 +87,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   const signOut = useCallback(async () => {
+    markDeliberateSignOut();
     await supabase.auth.signOut();
   }, []);
 
