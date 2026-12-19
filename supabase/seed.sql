@@ -74,14 +74,14 @@ insert into public.site_content (key, value, description, is_placeholder) values
    'Homepage hero section (headline and supporting text from the build brief).', false),
   ('home.vision', jsonb_build_object(
       'title', 'The Vision',
-      'body', '[Placeholder] Ministry vision and mandate text awaiting confirmation.',
+      'body', E'To take the Gospel of Jesus Christ to the nations, declaring that Jesus Christ reigns as King.',
       'image_url', null),
    'Homepage "The vision" section.', true),
   ('home.visionary', jsonb_build_object(
       'title', 'Meet the Visionary',
       'name', 'Yamkela Joseph',
       'roles', jsonb_build_array('Father', 'Husband', 'Visionary Pioneer', 'Apostle', 'Prophet'),
-      'short_bio', '[Placeholder] Founder short biography awaiting confirmation.',
+      'short_bio', E'Yamkela Joseph is a South African preacher and prophet who leads Jesus Reigns TV, a ministry taking the Gospel of Jesus Christ to the nations.',
       'portrait_url', null),
    'Homepage "Meet the visionary" section.', true),
   ('home.membership', jsonb_build_object(
@@ -94,15 +94,15 @@ insert into public.site_content (key, value, description, is_placeholder) values
    'Homepage "Partner with the vision" section.', true),
   ('about.ministry', jsonb_build_object(
       'title', 'About the Ministry',
-      'body', '[Placeholder] Ministry history and identity awaiting confirmation.',
+      'body', E'Jesus Reigns TV is a Christian network and ministry set up to take the Gospel of Jesus Christ to the nations, with one message at its centre: Jesus Christ reigns as King.\n\nLeading a generation on fire for Christ.',
       'image_url', null),
    'About page.', true),
   ('founder.biography', jsonb_build_object(
       'name', 'Yamkela Joseph',
       'roles', jsonb_build_array('Father', 'Husband', 'Visionary Pioneer', 'Apostle', 'Prophet'),
-      'story', '[Placeholder] Founder biography awaiting confirmation.',
+      'story', E'Yamkela Joseph is a South African preacher and prophet, and the leader of Jesus Reigns TV (JRTV). The ministry’s call is “Leading a generation on fire for Christ”.\n\nHe has said that he does not charge for one-on-one prayer, because a gift that was received freely should be given freely.\n\nHe is also an author, and has written on generational cycles and curses.',
       'calling', '[Placeholder] Calling awaiting confirmation.',
-      'ministry_journey', '[Placeholder] Ministry journey awaiting confirmation.',
+      'ministry_journey', E'Jesus Reigns TV has published messages on YouTube since July 2012. The channel carries prophetic messages for South Africa and other nations, teaching series, testimonies from viewers and regular live prayer broadcasts.\n\nAlongside Jesus Reigns TV, he ministers through Yamkela Joseph Ministries, which hosts the JRTV Podcast.',
       'vision', '[Placeholder] Vision awaiting confirmation.',
       'mandate', '[Placeholder] Mandate awaiting confirmation.',
       'portrait_url', null),

@@ -172,7 +172,7 @@ function Sidebar({ onNavigate }: { onNavigate: () => void }) {
               setSigningOut(true);
               try {
                 await signOut();
-                navigate('/', { replace: true });
+                await navigate('/', { replace: true });
               } catch {
                 toast.error('Signing out did not work. Check your connection and try again.');
                 setSigningOut(false);

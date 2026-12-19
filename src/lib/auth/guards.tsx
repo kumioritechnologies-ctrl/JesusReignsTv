@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from './AuthProvider';
+import { justSignedOut, useAuth } from './AuthProvider';
 import { canAccess, type AdminArea } from './roles';
 import { PageLoader } from '@/components/ui/Spinner';
 import { NotAllowed } from '@/components/ui/StatePanels';
@@ -11,6 +11,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
   const location = useLocation();
   if (loading) return <PageLoader label="Checking your sign-in" />;
   if (!user) {
+    if (justSignedOut()) return <Navigate to="/" replace />;
     const next = location.pathname + location.search;
     return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />;
   }
@@ -22,7 +23,10 @@ export function RequireStaff({ area = 'overview', children }: { area?: AdminArea
   const { loading, user, roles } = useAuth();
   const location = useLocation();
   if (loading) return <PageLoader label="Checking your access" />;
-  if (!user) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
+  if (!user) {
+    if (justSignedOut()) return <Navigate to="/" replace />;
+    return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
+  }
   if (!canAccess(area, roles)) return <NotAllowed />;
   return <>{children}</>;
 }

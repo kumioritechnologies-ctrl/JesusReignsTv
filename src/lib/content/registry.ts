@@ -240,7 +240,7 @@ export const CONTENT = {
     x: { label: 'X (Twitter)', type: 'url', default: '' },
   }),
   'site.brand': block('Logo', 'Ministry information', {
-    logo: { label: 'Logo for dark backgrounds', type: 'image', default: '', help: 'SVG or transparent PNG.' },
+    logo: { label: 'Logo for dark backgrounds', type: 'image', default: '/brand/jrtv-logo.png', help: 'SVG or transparent PNG.' },
   }),
 
   // ── Public site (features/site). Keys and field names follow docs/SCHEMA.md §7 where a key
@@ -250,7 +250,7 @@ export const CONTENT = {
     body: {
       label: 'Vision text',
       type: 'longtext',
-      default: '[Placeholder] Introduce the ministry and its mandate here, in two or three short paragraphs. Leave a blank line between paragraphs.',
+      default: "To take the Gospel of Jesus Christ to the nations, declaring that Jesus Christ reigns as King.",
     },
     image_url: { label: 'Image', type: 'image', default: '', help: 'Optional. A landscape ministry photograph (16:9).' },
   }),
@@ -266,7 +266,7 @@ export const CONTENT = {
     short_bio: {
       label: 'Short biography',
       type: 'longtext',
-      default: '[Placeholder] A short introduction to Yamkela Joseph, awaiting confirmation by the ministry.',
+      default: "Yamkela Joseph is a South African preacher and prophet who leads Jesus Reigns TV, a ministry taking the Gospel of Jesus Christ to the nations.",
     },
     portrait_url: { label: 'Portrait', type: 'image', default: '', help: 'Portrait orientation (4:5), at least 1200px tall.' },
   }),
@@ -322,7 +322,7 @@ export const CONTENT = {
     body: {
       label: 'Introduction',
       type: 'longtext',
-      default: '[Placeholder] Introduce Jesus Reigns TV: who the ministry is and why it exists. Leave a blank line between paragraphs.',
+      default: "Jesus Reigns TV is a Christian network and ministry set up to take the Gospel of Jesus Christ to the nations, with one message at its centre: Jesus Christ reigns as King.\n\nLeading a generation on fire for Christ.",
     },
     image_url: { label: 'Image', type: 'image', default: '', help: 'Optional. Landscape (16:9).' },
   }),
@@ -372,11 +372,11 @@ export const CONTENT = {
     intro: {
       label: 'Opening line',
       type: 'longtext',
-      default: '[Placeholder] One or two sentences introducing the founder, awaiting confirmation.',
+      default: "Yamkela Joseph is a South African preacher and prophet who leads Jesus Reigns TV, a ministry taking the Gospel of Jesus Christ to the nations.",
     },
-    story: { label: 'His story', type: 'longtext', default: '[Placeholder] Founder biography awaiting confirmation.' },
+    story: { label: 'His story', type: 'longtext', default: "Yamkela Joseph is a South African preacher and prophet, and the leader of Jesus Reigns TV (JRTV). The ministry’s call is “Leading a generation on fire for Christ”.\n\nHe has said that he does not charge for one-on-one prayer, because a gift that was received freely should be given freely.\n\nHe is also an author, and has written on generational cycles and curses." },
     calling: { label: 'His calling', type: 'longtext', default: '[Placeholder] Calling awaiting confirmation.' },
-    ministry_journey: { label: 'Ministry journey', type: 'longtext', default: '[Placeholder] Ministry journey awaiting confirmation.' },
+    ministry_journey: { label: 'Ministry journey', type: 'longtext', default: "Jesus Reigns TV has published messages on YouTube since July 2012. The channel carries prophetic messages for South Africa and other nations, teaching series, testimonies from viewers and regular live prayer broadcasts.\n\nAlongside Jesus Reigns TV, he ministers through Yamkela Joseph Ministries, which hosts the JRTV Podcast." },
     vision: { label: 'Vision', type: 'longtext', default: '[Placeholder] Vision awaiting confirmation.' },
     mandate: { label: 'Mandate', type: 'longtext', default: '[Placeholder] Mandate awaiting confirmation.' },
     portrait_url: { label: 'Portrait', type: 'image', default: '', help: 'Portrait orientation (4:5), at least 1600px tall.' },
