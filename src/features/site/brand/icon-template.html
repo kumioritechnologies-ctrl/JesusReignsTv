@@ -1,0 +1,12 @@
+<!doctype html>
+<!-- Source for the PNG app icons. {{SIZE}} is the canvas size, {{PAD}} the inner safe-area
+     padding (maskable icons keep the mark inside the central 80%). Mirrors public/favicon.svg. -->
+<html><head><meta charset="utf-8" /><style>
+  * { margin: 0; padding: 0; }
+  html, body { width: {{SIZE}}px; height: {{SIZE}}px; background: {{BG}}; }
+  body { display: flex; align-items: center; justify-content: center; }
+  .tile { width: calc(100% - {{PAD}}px * 2); height: calc(100% - {{PAD}}px * 2); background: #10131c; border-radius: {{RADIUS}}; display: flex; align-items: center; justify-content: center; }
+  svg { width: 62.5%; height: 62.5%; }
+</style></head><body>
+  <div class="tile"><svg viewBox="0 0 20 20" fill="none" stroke="#C7AA75" stroke-width="1.55" stroke-linecap="square"><path d="M10 3.75v12.5M6.25 7.5h7.5"/></svg></div>
+</body></html>

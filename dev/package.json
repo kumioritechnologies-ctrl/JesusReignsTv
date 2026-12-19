@@ -1,0 +1,13 @@
+{
+  "name": "jrtv-local-stack",
+  "private": true,
+  "type": "module",
+  "description": "Local Supabase-compatible dev/test stack (gateway, storage shim, smoke test). See dev/README.md.",
+  "scripts": {
+    "smoke": "node smoke.mjs"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
+    "pg": "^8.23.1"
+  }
+}
