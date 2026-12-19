@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { supabase } from '@/lib/supabase';
+import { useCaptcha } from '@/lib/captcha';
 import { Button, FormMessage, TextField } from '@/components/ui';
 import { authErrorMessage, isRateLimited } from '../lib/authErrors';
 import { AUTH_RETURN_PATHS, authRedirectUrl } from '../lib/authCallback';
@@ -18,16 +19,20 @@ function useResendConfirmation(justSent: boolean) {
   const cooldown = useCooldown(undefined, justSent);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result>(null);
+  const captcha = useCaptcha();
 
   async function resend(email: string) {
     if (busy || cooldown.active) return;
+    const check = captcha.take();
+    if (!check.ok) return;
     setBusy(true);
     setResult(null);
     const { error } = await supabase.auth.resend({
       type: 'signup',
       email,
-      options: { emailRedirectTo: authRedirectUrl(AUTH_RETURN_PATHS.signup) },
+      options: { emailRedirectTo: authRedirectUrl(AUTH_RETURN_PATHS.signup), captchaToken: check.token },
     });
+    captcha.reset();
     setBusy(false);
     if (error) {
       setResult({ tone: 'error', text: authErrorMessage(error, 'We could not send the email. Please try again in a minute.') });
@@ -41,7 +46,7 @@ function useResendConfirmation(justSent: boolean) {
     });
   }
 
-  return { resend, busy, result, cooldown };
+  return { resend, busy, result, cooldown, captcha };
 }
 
 interface Props {
@@ -53,9 +58,10 @@ interface Props {
 
 /** A single "send again" button for an address we already know. */
 export function ResendConfirmation({ email, justSent = false, label = 'Send the email again' }: Props) {
-  const { resend, busy, result, cooldown } = useResendConfirmation(justSent);
+  const { resend, busy, result, cooldown, captcha } = useResendConfirmation(justSent);
   return (
     <div className="flex flex-col items-start gap-3">
+      {captcha.widget}
       <Button variant="outline" onClick={() => resend(email)} loading={busy} disabled={cooldown.active}>
         {cooldown.active ? `${label} in ${cooldown.remaining}s` : label}
       </Button>
@@ -68,7 +74,7 @@ export function ResendConfirmation({ email, justSent = false, label = 'Send the 
 
 /** Ask for the address, then re-send the confirmation link (for expired links). */
 export function ResendConfirmationForm() {
-  const { resend, busy, result, cooldown } = useResendConfirmation(false);
+  const { resend, busy, result, cooldown, captcha } = useResendConfirmation(false);
   const {
     register,
     handleSubmit,
@@ -86,6 +92,7 @@ export function ResendConfirmationForm() {
         {...register('email')}
       />
       <div aria-live="polite">{result && <FormMessage tone={result.tone}>{result.text}</FormMessage>}</div>
+      {captcha.widget}
       <Button type="submit" loading={busy} disabled={cooldown.active} className="self-start">
         {cooldown.active ? `Send a new link in ${cooldown.remaining}s` : 'Send a new confirmation link'}
       </Button>

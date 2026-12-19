@@ -1,0 +1,47 @@
+# Checks that need no secrets and no running backend: types, lint and the unit tests.
+# The database tests (supabase/tests/run.sh), the Edge Function tests (Deno) and the end-to-end tests need the
+# local stack described in README.md and are run by hand before a release.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Typecheck, lint and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Placeholders, not secrets: the unit tests never reach a backend, but the browser client refuses to
+      # start without an address and a public key.
+      VITE_SUPABASE_URL: http://127.0.0.1:54321
+      VITE_SUPABASE_ANON_KEY: ci-placeholder-public-key
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit tests
+        run: npm test

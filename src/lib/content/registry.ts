@@ -242,6 +242,22 @@ export const CONTENT = {
   'site.brand': block('Logo', 'Ministry information', {
     logo: { label: 'Logo for dark backgrounds', type: 'image', default: '/brand/jrtv-logo.png', help: 'SVG or transparent PNG.' },
   }),
+  // Defaults are empty on purpose: an empty field falls back to the values in src/lib/seoDefaults.ts
+  // (DEFAULT_DESCRIPTION, /og-default.png), which the build also writes into index.html.
+  'site.seo': block('Search and sharing', 'Ministry information', {
+    description: {
+      label: 'Default description',
+      type: 'longtext',
+      default: '',
+      help: 'Shown in search results and link previews for pages that have no description of their own. One or two sentences, up to 160 characters. Leave empty to use the built-in description.',
+    },
+    image: {
+      label: 'Default share image',
+      type: 'image',
+      default: '',
+      help: 'Shown when a page is shared on WhatsApp, Facebook or X. Landscape, 1200 by 630 pixels. Leave empty to use the built-in image.',
+    },
+  }),
 
   // ── Public site (features/site). Keys and field names follow docs/SCHEMA.md §7 where a key
   //    is listed there, so the seeded rows flow straight through. ──────────────────────────

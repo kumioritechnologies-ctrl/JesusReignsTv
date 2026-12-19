@@ -10,6 +10,9 @@
 -- * Lines quoted verbatim from the build spec (hero headline / supporting text,
 --   founder name and identity, partnership categories, video categories) are
 --   not placeholders.
+-- * site_content rows use exactly the keys and field names the website reads
+--   (src/lib/content/registry.ts): every field is a string, and an empty string
+--   means "use the website's built-in default / hide this item".
 -- =============================================================================
 
 -- ---------------------------------------------------------------- video categories (spec §4 + §5)
@@ -61,29 +64,31 @@ where not exists (
 );
 
 -- ---------------------------------------------------------------- site content
--- Keys are the contract the frontend reads (docs/SCHEMA.md §7). Values are jsonb.
+-- Keys and fields are the ones the frontend reads: src/lib/content/registry.ts for the
+-- "Website content" sections, plus partnership.page and giving.eft_details (features/giving).
+-- Rows whose text the ministry supplied (vision, visionary, about, founder biography) are not
+-- placeholders. Contact details, the default search description and the legal pages are seeded
+-- empty on purpose: the website then hides the item or shows its built-in default (for the legal
+-- pages, the full draft templates), instead of printing "[Placeholder]" on a public page.
 insert into public.site_content (key, value, description, is_placeholder) values
   ('home.hero', jsonb_build_object(
-      'headline', 'THE GOSPEL TO THE NATIONS.',
-      'supporting_text', 'Proclaiming Jesus Christ. Advancing the Kingdom. Reaching the world.',
-      'background_image_url', null,
-      'background_video_url', null,
-      'primary_cta',   jsonb_build_object('label', 'Watch Latest Message',    'href', '/watch'),
-      'secondary_cta', jsonb_build_object('label', 'Join the Ministry',       'href', '/join'),
-      'tertiary_cta',  jsonb_build_object('label', 'Partner With the Vision', 'href', '/partner')),
+      'headline', 'The Gospel to the nations.',
+      'supporting', 'Proclaiming Jesus Christ. Advancing the Kingdom. Reaching the world.',
+      'image', '',
+      'video_url', ''),
    'Homepage hero section (headline and supporting text from the build brief).', false),
   ('home.vision', jsonb_build_object(
       'title', 'The Vision',
       'body', E'To take the Gospel of Jesus Christ to the nations, declaring that Jesus Christ reigns as King.',
-      'image_url', null),
-   'Homepage "The vision" section.', true),
+      'image_url', ''),
+   'Homepage "The vision" section.', false),
   ('home.visionary', jsonb_build_object(
       'title', 'Meet the Visionary',
       'name', 'Yamkela Joseph',
-      'roles', jsonb_build_array('Father', 'Husband', 'Visionary Pioneer', 'Apostle', 'Prophet'),
+      'roles', 'Father, Husband, Visionary Pioneer, Apostle, Prophet',
       'short_bio', E'Yamkela Joseph is a South African preacher and prophet who leads Jesus Reigns TV, a ministry taking the Gospel of Jesus Christ to the nations.',
-      'portrait_url', null),
-   'Homepage "Meet the visionary" section.', true),
+      'portrait_url', ''),
+   'Homepage "Meet the visionary" section.', false),
   ('home.membership', jsonb_build_object(
       'title', 'Join the Ministry',
       'body', '[Placeholder] Membership community description awaiting confirmation.'),
@@ -95,18 +100,19 @@ insert into public.site_content (key, value, description, is_placeholder) values
   ('about.ministry', jsonb_build_object(
       'title', 'About the Ministry',
       'body', E'Jesus Reigns TV is a Christian network and ministry set up to take the Gospel of Jesus Christ to the nations, with one message at its centre: Jesus Christ reigns as King.\n\nLeading a generation on fire for Christ.',
-      'image_url', null),
-   'About page.', true),
+      'image_url', ''),
+   'About page.', false),
   ('founder.biography', jsonb_build_object(
       'name', 'Yamkela Joseph',
-      'roles', jsonb_build_array('Father', 'Husband', 'Visionary Pioneer', 'Apostle', 'Prophet'),
+      'roles', 'Father, Husband, Visionary Pioneer, Apostle, Prophet',
+      'intro', E'Yamkela Joseph is a South African preacher and prophet who leads Jesus Reigns TV, a ministry taking the Gospel of Jesus Christ to the nations.',
       'story', E'Yamkela Joseph is a South African preacher and prophet, and the leader of Jesus Reigns TV (JRTV). The ministry’s call is “Leading a generation on fire for Christ”.\n\nHe has said that he does not charge for one-on-one prayer, because a gift that was received freely should be given freely.\n\nHe is also an author, and has written on generational cycles and curses.',
       'calling', '[Placeholder] Calling awaiting confirmation.',
       'ministry_journey', E'Jesus Reigns TV has published messages on YouTube since July 2012. The channel carries prophetic messages for South Africa and other nations, teaching series, testimonies from viewers and regular live prayer broadcasts.\n\nAlongside Jesus Reigns TV, he ministers through Yamkela Joseph Ministries, which hosts the JRTV Podcast.',
       'vision', '[Placeholder] Vision awaiting confirmation.',
       'mandate', '[Placeholder] Mandate awaiting confirmation.',
-      'portrait_url', null),
-   'Founder / Visionary page.', true),
+      'portrait_url', ''),
+   'Founder / Visionary page. Calling, vision and mandate still await confirmation.', false),
   ('partnership.page', jsonb_build_object(
       'title', 'PARTNER WITH THE VISION',
       'intro', '[Placeholder] How partnerships extend the Gospel, support ministry operations, media outreach and ministry initiatives — awaiting confirmation.',
@@ -120,29 +126,20 @@ insert into public.site_content (key, value, description, is_placeholder) values
       'branch_code', '[Placeholder]',
       'reference_hint', '[Placeholder]'),
    'EFT / bank transfer details (hidden while enabled = false).', true),
-  ('contact.details', jsonb_build_object(
-      'email', null, 'phone', null,
-      'address', '[Placeholder] Address awaiting confirmation.',
-      'office_hours', '[Placeholder]'),
-   'Contact page details.', true),
-  ('social.links', jsonb_build_object(
-      'youtube', 'https://www.youtube.com/@JesusReignsTv', 'facebook', null, 'instagram', null, 'x', null, 'tiktok', null),
-   'Header / footer social media links (null = hidden).', true),
-  ('policies.privacy', jsonb_build_object('title', 'Privacy Policy',
-      'body', '[Placeholder] Privacy policy awaiting legal review.', 'version', null),
-   'Privacy policy page. Put the current version string in "version"; it is stored on profiles at sign-up.', true),
-  ('policies.terms', jsonb_build_object('title', 'Terms and Conditions',
-      'body', '[Placeholder] Terms and conditions awaiting legal review.', 'version', null),
-   'Terms and conditions page.', true),
-  ('policies.donation', jsonb_build_object('title', 'Donation Policy',
-      'body', '[Placeholder] Donation and refund policy awaiting confirmation.', 'version', null),
-   'Donation policy page.', true),
-  ('seo.defaults', jsonb_build_object(
-      'site_name', 'Jesus Reigns TV',
-      'title_template', '%s | Jesus Reigns TV',
-      'default_description', '[Placeholder] Default meta description awaiting confirmation.',
-      'og_image_url', null),
-   'Default SEO metadata.', true)
+  ('site.contact', jsonb_build_object(
+      'email', '', 'phone', '', 'whatsapp', '', 'address', '', 'office_hours', ''),
+   'Contact details for the contact page and the footer (an empty field is hidden). Awaiting the ministry''s details.', true),
+  ('site.social', jsonb_build_object(
+      'youtube', 'https://www.youtube.com/@JesusReignsTv', 'facebook', '', 'instagram', '', 'tiktok', '', 'x', ''),
+   'Social media links for the header and footer (an empty field is hidden).', true),
+  ('policies.privacy', jsonb_build_object('title', 'Privacy policy', 'version', '', 'adopted_on', '', 'text', ''),
+   'Privacy policy page. Empty text shows the draft template built into the website; the version is stored on profiles at sign-up.', true),
+  ('policies.terms', jsonb_build_object('title', 'Terms and conditions', 'version', '', 'adopted_on', '', 'text', ''),
+   'Terms and conditions page. Empty text shows the draft template built into the website.', true),
+  ('policies.donation', jsonb_build_object('title', 'Donation policy', 'version', '', 'adopted_on', '', 'text', ''),
+   'Donation policy page. Empty text shows the draft template built into the website.', true),
+  ('site.seo', jsonb_build_object('description', '', 'image', ''),
+   'Default description and share image for search results and link previews (empty = built-in default).', true)
 on conflict (key) do nothing;
 
 -- ---------------------------------------------------------------- placeholder videos

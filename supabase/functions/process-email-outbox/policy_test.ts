@@ -119,3 +119,17 @@ Deno.test('rate limit: in-flight rows that will be cancelled do not use up the a
   ];
   assertMatch(rateLimitSkipReason(testimony, [...sent, ...all], NOW)!, /acknowledgement emails/);
 });
+
+Deno.test('rate limit: the double opt-in confirmation is limited per address, on its own count', () => {
+  const max = UNVERIFIED_TRIGGER_LIMITS.newsletter_confirm!.max;
+  assertEquals(max, 3);
+  const sent = Array.from({ length: max }, () => peer('newsletter_confirm', 'sent'));
+  assertEquals(rateLimitSkipReason(me('newsletter_confirm'), sent.slice(1), NOW), null);
+  assertMatch(rateLimitSkipReason(me('newsletter_confirm'), sent, NOW)!, /recipient limit: 3 newsletter_confirm/);
+  // Confirmations do not use up the welcome that follows a real confirmation.
+  assertEquals(rateLimitSkipReason(me('newsletter_welcome'), sent, NOW), null);
+  // Emails that need staff or an existing registration are not limited here.
+  const flood = Array.from({ length: 50 }, () => peer('ministry_update', 'sent'));
+  assertEquals(rateLimitSkipReason(me('ministry_update'), flood, NOW), null);
+  assertEquals(rateLimitSkipReason(me('event_update'), flood, NOW), null);
+});

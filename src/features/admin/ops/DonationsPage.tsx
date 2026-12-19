@@ -7,7 +7,7 @@ import { toCsv } from '@/lib/csv';
 import { formatDate, formatMoney } from '@/lib/utils';
 import { ExportButton, ResultSummary, SearchField, StatusBadge, useDebouncedValue } from './shared/components';
 import { humanize, PAGE_SIZE, todayStamp } from './shared/logic';
-import { CurrencyTotals, DateRangeFields, DonationDialog, DONATION_TONES } from './finance/components';
+import { AbandonedBadge, CurrencyTotals, DateRangeFields, DonationDialog, DONATION_TONES } from './finance/components';
 import { RecordDonationDialog } from './finance/RecordDonationDialog';
 import { frequencyLabel, providerLabel } from './finance/receipt';
 import {
@@ -77,6 +77,7 @@ export default function DonationsPage() {
         <SelectField label="Status" className="sm:w-48" value={filters.status} onChange={(e) => set({ status: e.target.value as ReceivedStatus })}>
           <option value="received">Received (paid or refunded)</option>
           <option value="">All, including unpaid</option>
+          <option value="abandoned">Abandoned (never paid)</option>
           {Constants.public.Enums.donation_status.map((s) => (
             <option key={s} value={s}>
               {humanize(s)}
@@ -126,6 +127,7 @@ export default function DonationsPage() {
             const csv = toCsv(rows, [
               { header: 'Receipt number', value: (d) => d.receipt_number },
               { header: 'Status', value: (d) => d.status },
+              { header: 'Checkout expired at', value: (d) => d.abandoned_at },
               { header: 'Paid at', value: (d) => d.paid_at },
               { header: 'Created at', value: (d) => d.created_at },
               { header: 'Donor name', value: (d) => d.donor_name },
@@ -192,6 +194,7 @@ export default function DonationsPage() {
                 {/* On a phone the status column is hidden; show it here instead. */}
                 <div className="mt-1.5 flex flex-wrap gap-1 md:hidden">
                   <StatusBadge value={d.status} tones={DONATION_TONES} />
+                  <AbandonedBadge at={d.status === 'cancelled' ? d.abandoned_at : null} />
                   {d.frequency !== 'once' && <Badge>{frequencyLabel(d.frequency)}</Badge>}
                 </div>
               </div>
@@ -213,6 +216,7 @@ export default function DonationsPage() {
             cell: (d) => (
               <div className="flex flex-col items-start gap-1">
                 <StatusBadge value={d.status} tones={DONATION_TONES} />
+                <AbandonedBadge at={d.status === 'cancelled' ? d.abandoned_at : null} />
                 {d.frequency !== 'once' && <Badge>{frequencyLabel(d.frequency)}</Badge>}
               </div>
             ),

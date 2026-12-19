@@ -102,6 +102,20 @@ export function isBot(website: string | undefined) {
   return !!website && website.trim() !== '';
 }
 
+/** The token in a newsletter confirmation link: 64 lower-case hex characters. */
+const CONFIRM_TOKEN_RE = /^[0-9a-f]{64}$/;
+export function isConfirmToken(value: string | null | undefined): value is string {
+  return !!value && CONFIRM_TOKEN_RE.test(value);
+}
+
+/** The email lists an unsubscribe link can name. Anything else falls back to the newsletter. */
+export const EMAIL_LISTS = ['newsletter', 'ministry', 'events', 'partners'] as const;
+export type EmailList = (typeof EMAIL_LISTS)[number];
+export function parseEmailList(value: string | null | undefined): EmailList {
+  const v = value?.trim().toLowerCase();
+  return (EMAIL_LISTS as readonly string[]).includes(v ?? '') ? (v as EmailList) : 'newsletter';
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function isUuid(value: string | null | undefined): value is string {
   return !!value && UUID_RE.test(value.trim());

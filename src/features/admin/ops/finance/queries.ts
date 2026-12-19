@@ -49,7 +49,8 @@ export function useProjects() {
 
 // ───────────────────────────────────────────────────────────── donations
 
-export type ReceivedStatus = DonationStatus | 'received' | '';
+/** 'abandoned' = a checkout nobody paid: status `cancelled` with `abandoned_at` set by the reconcile job (docs/PAYMENTS.md §6.2). */
+export type ReceivedStatus = DonationStatus | 'received' | 'abandoned' | '';
 
 export interface DonationFilters {
   status: ReceivedStatus;
@@ -71,6 +72,7 @@ export function donationDateColumn(status: ReceivedStatus) {
 function donationQuery(f: Omit<DonationFilters, 'page'>, columns: string, count = false) {
   let q = supabase.from('donations').select(columns, count ? { count: 'exact' } : undefined);
   if (f.status === 'received') q = q.in('status', ['paid', 'refunded']);
+  else if (f.status === 'abandoned') q = q.eq('status', 'cancelled').not('abandoned_at', 'is', null);
   else if (f.status) q = q.eq('status', f.status);
   const range = dayRangeToIso(f.from, f.to, FINANCE_TZ);
   const col = donationDateColumn(f.status);
@@ -151,7 +153,7 @@ export function useDonation(id: string | null) {
 // ───────────────────────────────────────────────────────────── subscriptions
 
 export interface SubscriptionFilters {
-  status: SubscriptionStatus | 'cancel_requested' | '';
+  status: SubscriptionStatus | 'cancel_requested' | 'abandoned' | '';
   frequency: Frequency | '';
   categoryId: string;
   from: string;
@@ -163,6 +165,7 @@ export interface SubscriptionFilters {
 function subscriptionQuery(f: Omit<SubscriptionFilters, 'page'>, columns: string, count = false) {
   let q = supabase.from('subscriptions').select(columns, count ? { count: 'exact' } : undefined);
   if (f.status === 'cancel_requested') q = q.not('cancel_requested_at', 'is', null).neq('status', 'cancelled');
+  else if (f.status === 'abandoned') q = q.eq('status', 'cancelled').not('abandoned_at', 'is', null);
   else if (f.status) q = q.eq('status', f.status);
   if (f.frequency) q = q.eq('frequency', f.frequency);
   if (f.categoryId === 'none') q = q.is('partnership_category_id', null);
@@ -231,7 +234,7 @@ export function useSubscriptionCharges(subscriptionId: string | null) {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('donations')
-        .select('id, status, amount_cents, currency, refunded_amount_cents, receipt_number, paid_at, failed_at, failure_reason, created_at')
+        .select('id, status, amount_cents, currency, refunded_amount_cents, receipt_number, paid_at, failed_at, failure_reason, created_at, abandoned_at')
         .eq('subscription_id', subscriptionId!)
         .order('created_at', { ascending: false })
         .limit(100);

@@ -7,7 +7,7 @@ import { ExportButton, FilterSelect, ListFooter, SearchBox, todayStamp, useListP
 import { adminErrorMessage } from './lib';
 import { fetchSubscribersForExport, useDeleteSubscriber, useSubscribers, useUnsubscribe, type SubscriberFilter, type SubscriberRow } from './queries';
 
-const FILTERS = ['subscribed', 'unsubscribed', 'all'] as const;
+const FILTERS = ['subscribed', 'pending', 'unsubscribed', 'all'] as const;
 
 type PendingAction = { kind: 'unsubscribe' | 'delete'; row: SubscriberRow };
 
@@ -34,6 +34,11 @@ export default function NewsletterPage() {
       cell: (s) =>
         s.status === 'subscribed' ? (
           <Badge tone="success">Subscribed</Badge>
+        ) : s.status === 'pending' ? (
+          <span>
+            <Badge tone="warning">Awaiting confirmation</Badge>
+            <span className="mt-1 block text-xs text-mist-600">Receives nothing until they confirm</span>
+          </span>
         ) : (
           <span>
             <Badge>Unsubscribed</Badge>
@@ -48,7 +53,7 @@ export default function NewsletterPage() {
       className: 'text-right',
       cell: (s) => (
         <div className="flex flex-wrap justify-end gap-1">
-          {s.status === 'subscribed' && (
+          {s.status !== 'unsubscribed' && (
             <Button size="sm" variant="ghost" onClick={() => setPending({ kind: 'unsubscribe', row: s })} aria-label={`Unsubscribe ${s.email}`}>
               Unsubscribe
             </Button>
@@ -66,7 +71,7 @@ export default function NewsletterPage() {
       <Seo title="Newsletter subscribers" noindex />
       <AdminPageHeader
         title="Newsletter subscribers"
-        description="People who asked to receive ministry updates. Only they can subscribe themselves: you can unsubscribe someone who asks, or delete their record entirely if they ask for their details to be removed."
+        description="People who asked to receive ministry updates. Only they can subscribe themselves, by confirming the link we email them: until then they are awaiting confirmation and receive nothing. You can unsubscribe someone who asks, or delete their record entirely if they ask for their details to be removed."
         actions={
           <ExportButton
             onExport={async () => {
@@ -79,6 +84,7 @@ export default function NewsletterPage() {
                     { header: 'Name', value: (r) => r.full_name },
                     { header: 'Status', value: (r) => r.status },
                     { header: 'Consent given', value: (r) => r.consent_at },
+                    { header: 'Confirmed', value: (r) => r.confirmed_at },
                     { header: 'Unsubscribed', value: (r) => r.unsubscribed_at },
                     { header: 'Source', value: (r) => r.source },
                     { header: 'Added', value: (r) => r.created_at },
@@ -100,6 +106,7 @@ export default function NewsletterPage() {
           onChange={list.setFilter}
           options={[
             { value: 'subscribed', label: 'Subscribed' },
+            { value: 'pending', label: 'Awaiting confirmation' },
             { value: 'unsubscribed', label: 'Unsubscribed' },
             { value: 'all', label: 'Everyone' },
           ]}

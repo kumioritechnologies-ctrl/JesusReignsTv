@@ -10,3 +10,6 @@ verify_jwt = false   # invoked by a scheduler; authenticated by the CRON_SECRET 
 
 [functions.dev-mock-gateway]
 verify_jwt = false   # DEV ONLY mock of PayFast's hosted page (browser form POST, no JWT). Refuses to run unless PAYFAST_MODE=mock; never deploy. Added by payments engineer.
+
+[functions.sitemap]
+verify_jwt = false   # public sitemap.xml for search engines (no token); reads public data only, with the anon key. Added by admin/platform engineer.

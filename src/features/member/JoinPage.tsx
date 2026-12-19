@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Link } from 'react-router-dom';
 import { MailCheck } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { useCaptcha } from '@/lib/captcha';
 import { Button, CheckboxField, FormMessage, Seo, SelectField, TextField } from '@/components/ui';
 import { AuthShell, inlineLink } from './components/AuthShell';
 import { PasswordField } from './components/PasswordField';
@@ -46,6 +47,7 @@ export default function JoinPage() {
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const policyVersion = usePrivacyPolicyVersion();
+  const captcha = useCaptcha();
 
   const {
     register,
@@ -58,14 +60,18 @@ export default function JoinPage() {
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null);
+    const check = captcha.take();
+    if (!check.ok) return;
     const { error } = await supabase.auth.signUp({
       email: values.email,
       password: values.password,
       options: {
         emailRedirectTo: authRedirectUrl(AUTH_RETURN_PATHS.signup),
         data: signUpMetadata(values, policyVersion.data ?? null),
+        captchaToken: check.token,
       },
     });
+    captcha.reset();
     if (error) {
       // With email confirmation on, the auth server answers an existing address exactly like a
       // new one (and re-sends the link if it is still unconfirmed). Only when it says so
@@ -204,6 +210,8 @@ export default function JoinPage() {
               </FormMessage>
             )}
           </div>
+
+          {captcha.widget}
 
           <Button type="submit" variant="primary" size="lg" loading={isSubmitting} className="w-full sm:w-auto sm:self-start">
             Create my free account

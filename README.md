@@ -59,7 +59,7 @@ In plain words first, then the names:
 │   ├── app/                  route table (routes.tsx: every URL), app shell, error handling
 │   ├── components/           shared UI kit (ui/), page layout (layout/), video components (media/), admin kit (admin/)
 │   ├── features/             one folder per product area; each has its pages, queries and tests
-│   │   ├── site/             home, about, founder, contact, legal pages, newsletter unsubscribe
+│   │   ├── site/             home, about, founder, contact, legal pages, newsletter confirm and unsubscribe
 │   │   ├── media/            Watch page, video pages, saved videos
 │   │   ├── community/        events, prayer requests, testimonies
 │   │   ├── giving/           Partner and Give pages, payment return pages, My giving
@@ -240,7 +240,7 @@ own: `PG_DATA=/tmp/jrtv-pgtest/data supabase/tests/run.sh`. After a schema chang
 
 ```bash
 cd supabase/functions
-DENO_NO_PACKAGE_JSON=1 DENO_DIR=../../.local/deno-cache ../../.local/bin/deno test -A _shared/ process-email-outbox/
+DENO_NO_PACKAGE_JSON=1 DENO_DIR=../../.local/deno-cache ../../.local/bin/deno test -A _shared/ process-email-outbox/ admin-invite-staff/ sitemap/ captcha-pass/
 DENO_NO_PACKAGE_JSON=1 DENO_DIR=../../.local/deno-cache ../../.local/bin/deno check */index.ts
 ```
 

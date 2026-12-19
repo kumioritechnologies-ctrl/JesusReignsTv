@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, CheckboxField, FormMessage, Honeypot, SelectField, TextAreaField, TextField } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { abuseErrorMessage, useCaptcha } from '@/lib/captcha';
 import { errorMessage } from '@/lib/utils';
 import type { Category } from '../queries';
 import { useSubmitPartnershipOffer } from '../queries';
@@ -12,6 +13,7 @@ import { OFFER_TYPE_LABEL, OFFER_TYPES, offerSchema, type OfferFormInput, type O
 export function PartnershipOfferForm({ categories }: { categories: Category[] }) {
   const { user, profile } = useAuth();
   const submit = useSubmitPartnershipOffer();
+  const captcha = useCaptcha({ skip: !!user });
   const [sent, setSent] = useState(false);
   const form = useForm<OfferFormInput, unknown, OfferFormValues>({
     resolver: zodResolver(offerSchema),
@@ -42,9 +44,12 @@ export function PartnershipOfferForm({ categories }: { categories: Category[] })
       setSent(true);
       return;
     }
+    const check = captcha.take();
+    if (!check.ok) return;
     inFlight.current = true;
     try {
       await submit.mutateAsync({
+        captchaToken: check.token,
         full_name: v.full_name,
         email: v.email,
         phone: v.phone || null,
@@ -58,6 +63,7 @@ export function PartnershipOfferForm({ categories }: { categories: Category[] })
       reset();
     } finally {
       inFlight.current = false;
+      captcha.reset();
     }
   };
 
@@ -118,10 +124,12 @@ export function PartnershipOfferForm({ categories }: { categories: Category[] })
       <div className="sm:col-span-2" aria-live="polite">
         {submit.isError && (
           <FormMessage tone="error">
-            {errorMessage(submit.error, 'We could not send your offer.')} Please check your details and try again.
+            {abuseErrorMessage(submit.error, 'offer') ??
+              `${errorMessage(submit.error, 'We could not send your offer.')} Please check your details and try again.`}
           </FormMessage>
         )}
       </div>
+      {captcha.required && <div className="sm:col-span-2">{captcha.widget}</div>}
       <div className="sm:col-span-2">
         <Button type="submit" size="lg" loading={formState.isSubmitting}>
           Send my offer

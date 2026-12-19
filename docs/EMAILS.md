@@ -25,14 +25,15 @@ scheduler ──POST /functions/v1/process-email-outbox──▶ claim_email_bat
 ```
 
 Nothing sends email synchronously from a user request. The outbox, its RPCs and the triggers that enqueue are
-defined in `supabase/migrations/20261218100000_foundation.sql` (docs/SCHEMA.md §8). **No schema change was made
-for email delivery.**
+defined in `supabase/migrations/20261218100000_foundation.sql` (docs/SCHEMA.md §8). Newsletter double opt-in,
+event change notices, outbox retention and ministry updates are in the `2026122011000x_*.sql` migrations.
 
 ## 2. Files
 
 | Path | What |
 |---|---|
-| `supabase/functions/process-email-outbox/index.ts` | HTTP entry: worker endpoint (CRON_SECRET) and one-click unsubscribe endpoint |
+| `supabase/functions/process-email-outbox/index.ts` | HTTP entry: worker endpoint and `/maintenance` (both CRON_SECRET), and the one-click unsubscribe endpoint |
+| `supabase/functions/process-email-outbox/maintenance.ts` | Retention: deletes old sent/cancelled outbox rows and stale unconfirmed newsletter sign-ups (§9a) |
 | `supabase/functions/process-email-outbox/worker.ts` | The drain loop (pure; unit-tested with fakes) |
 | `supabase/functions/process-email-outbox/store.ts` | Database side: the RPCs, fenced `failed`/`cancelled` updates, "still wanted?" checks |
 | `supabase/functions/process-email-outbox/policy.ts` | Pure "still wanted?" rules that look at other outbox rows: per-recipient limits, one deletion notice per pending request (§4a) |
@@ -69,12 +70,16 @@ not shown.
 | `account_deletion_requested` | `request_account_deletion()` | essential | We received your request to delete your account | `{ requested_at }` |
 | `prayer_request_received` | trigger: prayer request inserted | transactional | We have received your prayer request | `{ prayer_request_id, category, follow_up_permitted }` — the prayer text is never in the payload or the email |
 | `testimony_received` | trigger: testimony inserted | transactional | Thank you for sharing your testimony | `{ testimony_id, title?, consent_to_publish }` — `title` is validated but deliberately not shown |
-| `newsletter_welcome` | trigger: a new address subscribed, or the signed-in verified owner re-subscribed their own address (a stranger's `subscribe_newsletter` call for an unsubscribed address changes nothing and sends nothing; SCHEMA.md §4.5) | subscription | You are subscribed to Jesus Reigns TV updates | `{ unsubscribe_token }` → link `SITE_URL/newsletter/unsubscribe?token=…` |
+| `newsletter_confirm` | `newsletter_issue_confirmation()`: a new address signed up, or an unconfirmed / unsubscribed address asked again (at most one link per address per 10 minutes) | transactional | Confirm your subscription to Jesus Reigns TV updates | `{ confirm_token (64 hex), expires_at }` → button to `SITE_URL/newsletter/confirm?token=…`. The token is removed from the stored payload once the row is `sent` or `cancelled` |
+| `newsletter_welcome` | trigger: a subscription became `subscribed` (the owner used the confirmation link, or a signed-in member subscribed their own verified address). Never sent to an unconfirmed address | subscription | You are subscribed to Jesus Reigns TV updates | `{ unsubscribe_token }` → link `SITE_URL/newsletter/unsubscribe?token=…` |
+| `event_update` | trigger on `events`: staff cancelled, postponed or reinstated a published event, or changed its date/time or venue (§4c) | transactional | Cancelled: <event> / Postponed: <event> / Going ahead: <event> / New date or time: <event> / New venue: <event> / New date and venue: <event> | `{ notice_id, change ('cancelled'\|'postponed'\|'reinstated'\|'changed'), date_changed, venue_changed, registration_id, registration_status, attendees_count, event_id, event_title, event_slug, starts_at, ends_at, timezone, is_online, venue_name, address, city, country, contact_email, contact_phone, previous_starts_at, previous_ends_at, previous_timezone, previous_is_online, previous_venue_name, previous_address, previous_city, previous_country }` |
+| `ministry_update` | `send_ministry_update()` and the worker's `queue_ministry_update_batches()` (§4b) | subscription | the subject the administrator typed | `{ update_id, list ('newsletter'\|'ministry'\|'events'\|'partners'), unsubscribe_token }`. Subject and body are **not** in the payload: the worker reads them from `ministry_updates` when it claims the row. The body is plain text, escaped by the layout |
 | `event_registration_confirmation` | trigger: registration inserted (not for a duplicate the database silently ignores; SCHEMA.md §4.3) | transactional | You are registered: <event> / You are on the waitlist: <event> | SCHEMA.md §8 (times shown in the event's own time zone) |
-| `donation_receipt` | payments (PAYMENTS.md §7) | essential | Thank you for your gift – receipt JRTV-… | `{ donation_id, receipt_number, amount_cents, currency, frequency, category_name?, project_name?, paid_at, provider?, donor_name?, is_recurring_charge?, manage_url? }` |
-| `partnership_confirmation` | payments | essential | Your monthly/annual partnership is confirmed | `{ subscription_id, amount_cents, currency, frequency, category_name?, project_name?, started_at?, next_billing_date?, donor_name?, manage_url? }` |
-| `recurring_payment_failed` | payments | essential | We could not process your monthly/annual gift | `{ subscription_id, donation_id, amount_cents, currency, frequency, category_name?, failure_count?, donor_name?, give_url?, manage_url? }` |
+| `donation_receipt` | payments (PAYMENTS.md §7) | essential | Thank you for your gift – receipt JRTV-… | `{ donation_id, receipt_number, amount_cents, currency, frequency, category_name?, project_name?, paid_at, provider?, donor_name?, is_recurring_charge?, manage_url?, guest_cancel_url?, guest_cancel_expires_at? }` — the guest link (PAYMENTS.md §4.1) is shown only for a regular gift without an account and only when it points at our own `/give/manage` page |
+| `partnership_confirmation` | payments | essential | Your monthly/annual partnership is confirmed | `{ subscription_id, amount_cents, currency, frequency, category_name?, project_name?, started_at?, next_billing_date?, donor_name?, manage_url?, guest_cancel_url?, guest_cancel_expires_at? }` |
+| `recurring_payment_failed` | payments | essential | We could not process your monthly/annual gift | `{ subscription_id, donation_id, amount_cents, currency, frequency, category_name?, failure_count?, donor_name?, give_url?, manage_url?, guest_cancel_url?, guest_cancel_expires_at? }` |
 | `subscription_cancelled` | payments | essential | Your monthly/annual gift has been cancelled | `{ subscription_id, amount_cents, currency, frequency, category_name?, cancelled_at?, cancelled_by?, donor_name? }` |
+| `payment_needs_attention` | payments: reconcile job, to finance staff (PAYMENTS.md §6.3) | essential | A payment notification needs attention / N payment notifications need attention | `{ count, events: [{ event_row_id, event_id, problem, received_at, processed }] }` — no giver details; button to `SITE_URL/admin/payment-events` |
 | `refund_processed` | payments | essential | Your refund for receipt JRTV-… | `{ donation_id, receipt_number?, refund_amount_cents, refunded_amount_cents, amount_cents, currency, fully_refunded, donor_name? }` |
 
 Money is always integer minor units + ISO currency, formatted like the site (`en-ZA` for rand, `en-GB`
@@ -89,19 +94,20 @@ The rest of the batch is unaffected.
 - **Essential** (receipts, payment notices, account security/deletion, welcome) and **transactional** (a direct
   reply to something the person just did: prayer, testimony, event registration) always send. Their footer says
   why the person got the email; there is no unsubscribe link because there is nothing to unsubscribe from.
-- **Subscription** mail (`newsletter_welcome` today) exists only because the person opted in. Before sending,
-  the worker checks `newsletter_subscribers.status` for the token; if they have unsubscribed since, the row is
-  `cancelled` ("Not sent: the recipient has unsubscribed"). It carries a visible unsubscribe link to
+- **Subscription** mail (`newsletter_welcome`, `ministry_update`) exists only because the person opted in. Before
+  sending, the worker checks that the opt-in still stands (`newsletter_subscribers.status` for a newsletter token,
+  the member's preference or the partner record for the other lists, via `email_list_still_wanted`); if they have
+  opted out since, the row is `cancelled` ("Not sent: the recipient has unsubscribed"). It carries a visible unsubscribe link to
   `/newsletter/unsubscribe?token=…` (the site page asks for a button press, so link scanners cannot
   unsubscribe people) **and** the headers
   `List-Unsubscribe: <SUPABASE_URL/functions/v1/process-email-outbox/unsubscribe?token=…>` and
   `List-Unsubscribe-Post: List-Unsubscribe=One-Click` (RFC 8058). Gmail/Yahoo/Apple POST to that URL when the
-  person presses "Unsubscribe" in their mail app; it calls `unsubscribe_newsletter(token)`. A GET on the same URL
-  redirects (303) to the site page.
+  person presses "Unsubscribe" in their mail app; it calls `unsubscribe_email_list(token, list)`. A GET on the same
+  URL redirects (303) to the site page. For a member's or partner's preference the links carry `&list=ministry`,
+  `&list=events` or `&list=partners`; without `list` the token is a newsletter subscription.
 - `profiles.pref_ministry_updates / pref_event_updates / pref_partner_updates` and `partners.receive_updates`
-  govern **marketing** sends (ministry/event/partner updates). None of the templates above is such a send. A
-  future bulk-update template must be added with category `subscription` and a `skipReason` check on the matching
-  preference (§11).
+  govern **marketing** sends (ministry/event/partner updates). `ministry_update` is that send (§4b): the audience
+  is resolved from these columns when it is queued and checked again just before each email goes out.
 - An `event_registration_confirmation` whose registration was cancelled before the worker ran is `cancelled`
   rather than sent.
 - An `account_deletion_requested` email is sent only while the deletion it describes is still pending, and once
@@ -115,6 +121,9 @@ A "no" marks the row `cancelled` with `last_error = 'Not sent: <reason>'`; nothi
 | Rule | Why |
 |---|---|
 | `newsletter_welcome`: the token's subscriber must still be `subscribed` | §4 |
+| `ministry_update`: `email_list_still_wanted(token, list)` must be true (still subscribed / preference still on / still a partner who wants updates) | §4b |
+| `newsletter_confirm`: the subscriber must still exist and not be `subscribed`, and the token must be the current, unused, unexpired one | A newer link replaces an older one; an email whose link is already dead is not worth sending |
+| `event_update`: the registration must still exist and not be `cancelled` | §4c |
 | `event_registration_confirmation`: the registration must not be `cancelled` | §4 |
 | `account_deletion_requested`: `profiles.deletion_requested_at` must be set **and** equal (to the microsecond) the email's `payload.requested_at`; and no other email for the same `requested_at` may already be sent or ahead of it in flight | `request_account_deletion()` enqueues a row on every call (even when a request is already pending), and `cancel_account_deletion()` leaves queued rows in place. Without this check a member who cancelled would still be told their account is about to be deleted, possibly several times |
 | Per-recipient limits on emails anyone can trigger for any address (below) | Stops the ministry's sending domain being used to flood or harass an address, which would also damage deliverability and the provider account |
@@ -125,9 +134,10 @@ Per-recipient limits (rolling 24 hours, counted per recipient address; `UNVERIFI
 |---|---|
 | `prayer_request_received` | 2 |
 | `testimony_received` | 2 |
+| `newsletter_confirm` | 3 |
 | `newsletter_welcome` | 1 |
 | `event_registration_confirmation` | 5 |
-| all four together | 6 |
+| all five together | 6 |
 
 Emails that need a signed-in member or a real payment (`member_welcome`, `account_deletion_requested`, all
 payment emails) are not limited. The submission itself is still saved and reaches the team; only the
@@ -149,6 +159,68 @@ forms and the database.
 Every email also carries `Auto-Submitted: auto-generated` (RFC 3834, stops autoresponder loops),
 `X-Entity-Ref-ID: <outbox id>` (support can trace any message; stops Gmail threading unrelated emails) and a
 stable `Message-ID: <outbox-id@EMAIL_MESSAGE_ID_DOMAIN>`.
+
+### 4b. Ministry updates (bulk sending)
+
+Super administrators and ministry administrators write an update at `/admin/updates` (subject, plain-text body,
+one or more audiences) and send it after an explicit confirmation showing the number of recipients.
+
+| Audience (`list`) | Who | Opt-out |
+|---|---|---|
+| `newsletter` | `newsletter_subscribers.status = 'subscribed'` (confirmed; `pending` and `unsubscribed` never) | subscriber's `unsubscribe_token` |
+| `ministry` | members with `pref_ministry_updates` | personal token in `email_list_tokens` → preference switched off |
+| `events` | members with `pref_event_updates` | same |
+| `partners` | members: `partners.receive_updates` where they have a partner record, else `pref_partner_updates`; givers without an account: `partners.receive_updates` and status not `inactive` | same; a guest partner's token switches `partners.receive_updates` off |
+
+Members are included only with a verified email address and no pending deletion request. An address that is in
+several chosen audiences gets **one** email (first match in the order above), and its unsubscribe link is for that
+list.
+
+An unsubscribe is for the **address**, not for one row (`20261220110005_email_community_review_fixes.sql`):
+
+- The newsletter and a member's "ministry updates" preference are the same emails to the reader. Unsubscribing
+  with a `newsletter` link also switches off `pref_ministry_updates` for the member with that address, and a
+  `ministry` link also ends the newsletter subscription at the member's address. Event and partner updates are
+  separate choices and are not touched.
+- A `partners` link switches off every partner record of a giver without an account at that address (duplicate
+  records exist), and for a member also their own partner record and preference.
+- `unsubscribe_email_list` only ever switches things off.
+
+How a send works (all server-side; the browser never sees an address list):
+
+1. `count_ministry_update_recipients(audiences)` gives the number shown on the screen.
+2. `send_ministry_update(update_id, subject, body, audiences, expected_recipients)` checks the role, validates the
+   text, re-counts, and refuses (`P0001`, hint `recipient_count_changed`) if the number is not the one the sender
+   confirmed. It records the update in `ministry_updates` (sender, text, audiences, count; audited) and queues the
+   first 500 emails. `update_id` is generated by the browser per review, so a retry or double click cannot send
+   twice.
+3. Each worker run first calls `queue_ministry_update_batches()`, which queues up to 10 further batches of 500 in
+   address order. The dedupe key `ministry_update:<update>:<md5(address)>` makes queueing idempotent. People who opt
+   out before their batch is queued are left out; people who opt out after it is queued are caught by the check
+   before sending (§4a).
+
+Throughput is that of the worker: with the defaults (batch 20, about 40 s per minute-run) a large list drains over
+several minutes. Check your provider's rate limits before the first large send and tune `EMAIL_BATCH_SIZE` /
+`EMAIL_CONCURRENCY`.
+
+### 4c. Event changes
+
+An `AFTER UPDATE` trigger on `events` (`tg_events_notify_registrants`) records a row in `event_change_notices` and
+queues one `event_update` per current registration (`registered` or `waitlisted`; members and guests alike) when:
+
+| Change | Condition |
+|---|---|
+| `cancelled` | `published`/`postponed` → `cancelled` |
+| `postponed` | `published` → `postponed` |
+| `reinstated` | `cancelled` → `published`, or `postponed` → `published` with the same date and venue |
+| `changed` | the event is `published`/`postponed` before and after and the date (`starts_at`, `ends_at`, `timezone`) or venue (`is_online`, `venue_name`, `address`, `city`, `country`) changed |
+
+Nothing is sent for drafts, for events that are already over, for other edits (title, description, capacity…), or
+to cancelled registrations. The dedupe key `event_update:<notice>:<registration>` gives one email per registrant
+per change; saving the same details again is not a change. Times are compared to the minute and venue text
+without stray blanks (an empty field equals a missing one), as the admin form saves them
+(`20261220110006_event_change_emails_same_details.sql`). Each separate save that changes the date or venue is a
+separate change (and email), so staff should make all corrections in one save.
 
 ## 5. Environment
 
@@ -176,6 +248,8 @@ Locally the values live in `dev/functions.env` (git-ignored).
 | `EMAIL_TIME_BUDGET_MS` | no | Stop claiming new batches after this long, default 40000. |
 | `EMAIL_SEND_TIMEOUT_MS` | no | Per-email provider timeout, default 20000. |
 | `EMAIL_CONCURRENCY` | no | Emails in flight, 1–10, default 4 (also the SMTP pool size). |
+| `EMAIL_RETENTION_DAYS` | no | Maintenance (§9a): delete `sent` and `cancelled` outbox rows older than this many days. 7–3650, default 90. An invalid value makes the maintenance call fail (500) rather than fall back silently. |
+| `NEWSLETTER_PENDING_DAYS` | no | Maintenance (§9a): delete newsletter sign-ups that were never confirmed after this many days. 3–3650, default 30. |
 
 ## 6. Providers
 
@@ -243,6 +317,30 @@ Deploy: `supabase functions deploy process-email-outbox` (`verify_jwt = false` i
 `supabase/config.toml`; the function authenticates the scheduler itself). Overlapping runs are safe (§8), so a
 run that takes longer than a minute is not a problem.
 
+### Production: maintenance once a day (same Vault secrets as above)
+
+```sql
+select cron.schedule(
+  'email-outbox-maintenance',
+  '17 2 * * *',
+  $$
+  select net.http_post(
+    url := (select decrypted_secret from vault.decrypted_secrets where name = 'project_url')
+           || '/functions/v1/process-email-outbox/maintenance',
+    headers := jsonb_build_object(
+      'Content-Type', 'application/json',
+      'x-cron-secret', (select decrypted_secret from vault.decrypted_secrets where name = 'email_cron_secret')
+    ),
+    body := '{}'::jsonb,
+    timeout_milliseconds := 150000
+  );
+  $$
+);
+```
+
+Until this job is scheduled nothing is deleted (§9a). Response:
+`{"ok":true,"summary":{"retentionDays":90,"outboxDeleted":0,"pendingDays":30,"unconfirmedDeleted":0,"more":false}}`.
+
 ### Local (the dev stack has no pg_cron/pg_net): run the worker by hand
 
 ```bash
@@ -300,6 +398,21 @@ Logs (Dashboard → Edge Functions → process-email-outbox → Logs) are one JS
 The worker logs outbox ids, not recipient addresses (a provider error message may quote one). Deploy order: deploy this function **before** code that
 enqueues a new template key, otherwise those rows fail as unknown (requeue them with the SQL above).
 
+### 9a. Retention (maintenance)
+
+`POST /functions/v1/process-email-outbox/maintenance` with the `x-cron-secret` header (401 without it):
+
+1. `purge_email_outbox(EMAIL_RETENTION_DAYS)` deletes outbox rows whose status is `sent` or `cancelled` and whose
+   `updated_at` is older than the period, in batches of 5,000 until none are left or the time budget runs out
+   (`more: true` in the summary means the next run continues). **Rows that have not been sent (`pending`,
+   `sending`, `failed`) are never deleted**, whatever their age: a failed row is evidence someone may need to act on.
+2. `purge_unconfirmed_newsletter(NEWSLETTER_PENDING_DAYS)` deletes newsletter sign-ups that are still `pending`
+   after the period and have no confirmation link still valid.
+
+Both functions are `service_role` only and refuse periods below their minimum (7 and 3 days), so a typo cannot
+empty the table. The 90-day default is a starting point: the period the ministry states in its privacy policy is
+the one to configure.
+
 ## 10. Tests
 
 ```bash
@@ -309,7 +422,7 @@ DENO_NO_PACKAGE_JSON=1 ../../.local/bin/deno lint --config process-email-outbox/
 DENO_NO_PACKAGE_JSON=1 ../../.local/bin/deno check process-email-outbox/index.ts
 ```
 
-50 tests: every template renders with its sample payload (HTML + text, no leaked `undefined`/`null`, no images,
+76 tests: every template renders with its sample payload (HTML + text, no leaked `undefined`/`null`, no images,
 only links to the site, dark-mode styles present, deterministic); hostile values in every user-supplied field are
 escaped; foreign `manage_url` links are dropped; unknown keys/prototype keys/malformed payloads fail with a
 named field; the worker sends, retries, fails permanently, cancels, times out slow providers, stops at the time
@@ -329,8 +442,8 @@ Mailpit with the right subject, recipient and content.
 1. Add an entry to `TEMPLATES` in `_shared/email/templates.ts`: `category`, and `build(payload, ctx)` that
    validates every field it uses with the readers in `payload.ts` and returns plain-text blocks.
 2. Add a sample payload to `testdata/samples.ts` (the tests fail until you do) and run the tests.
-3. Subscription/marketing mail: category `subscription`, return `unsubscribeToken`, and add the opt-out check to
-   `skipReason` in `process-email-outbox/store.ts`.
+3. Subscription/marketing mail: category `subscription`, return `unsubscribeToken` (and `unsubscribeList` when it
+   is not the newsletter), and add the opt-out check to `skipReason` in `process-email-outbox/store.ts`.
 4. Document the key and payload in §3 and deploy before anything enqueues it.
 
 ## 12. Known limits
@@ -340,9 +453,16 @@ Mailpit with the right subject, recipient and content.
   kind from staging before launch, and check SPF/DKIM/DMARC pass (e.g. Gmail "Show original").
 - Dark mode was checked by rendering with `prefers-color-scheme: dark` (Apple Mail behaviour). Gmail's apps apply
   their own colour inversion, which no email can fully control; the palette keeps contrast either way.
-- No outbox retention job: sent rows stay in `email_outbox` (they contain recipient addresses). A periodic
-  `delete from email_outbox where status in ('sent','cancelled') and updated_at < now() - interval '90 days'`
-  (pg_cron) is recommended; the retention period is a ministry privacy-policy decision.
+- Outbox retention runs only if the daily maintenance call is scheduled (§7, §9a). The 90-day default is not a
+  ministry decision; set `EMAIL_RETENTION_DAYS` to the period in the privacy policy.
+- People who subscribed to the newsletter before double opt-in was added stay subscribed without a confirmation
+  (`confirmed_at` is null for them). Asking them to re-confirm is a ministry decision.
+- A confirmation link sits in `email_outbox.payload` in clear text until its email is sent or cancelled (normally
+  under a minute); only its SHA-256 hash is kept with the subscription.
+- Ministry updates are plain text only (no formatting, images or attachments), cannot be scheduled for later or
+  saved as drafts, and have no "send a test to myself" button. A sent update cannot be recalled; emails not yet
+  sent can only be stopped in SQL (`update email_outbox set status = 'cancelled' where related_id = '<update id>' and status = 'pending'`).
+- Bounces and spam complaints from the provider are not fed back into the lists (no provider webhook).
 - Per-recipient limits are enforced by the worker only (§4a). The forms that trigger those emails are not rate
   limited at the request level (database / form owners), and a burst still creates rows (as `cancelled`).
 - The welcome email is enqueued only on email confirmation (by design in the schema), so it follows GoTrue's

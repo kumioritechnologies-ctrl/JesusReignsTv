@@ -52,6 +52,16 @@ export function itnDeadlineMs(env: Env = denoEnv): number {
   return boundedInt(env, 'PAYFAST_ITN_DEADLINE_MS', DEFAULT_ITN_DEADLINE_MS, 1_000, 60_000);
 }
 
+export const DEFAULT_ABANDONED_GIFT_DAYS = 7;
+
+/**
+ * After how many days a checkout that never received a payment notification is marked abandoned by the reconcile
+ * job (docs/PAYMENTS.md §6.2). ABANDONED_GIFT_DAYS, 1 – 365, default 7.
+ */
+export function abandonedGiftDays(env: Env = denoEnv): number {
+  return boundedInt(env, 'ABANDONED_GIFT_DAYS', DEFAULT_ABANDONED_GIFT_DAYS, 1, 365);
+}
+
 export function payfastConfig(env: Env = denoEnv): PayFastConfig {
   const modeRaw = required(env, 'PAYFAST_MODE');
   if (modeRaw !== 'live' && modeRaw !== 'sandbox' && modeRaw !== 'mock') {

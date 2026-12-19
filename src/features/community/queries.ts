@@ -4,6 +4,7 @@
  */
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
+import { ensureCaptchaPass } from '@/lib/captcha';
 import type { Database } from '@/integrations/supabase/types';
 import type { EventListFilter } from './lib/schemas';
 import { imageExtension } from './lib/schemas';
@@ -151,7 +152,16 @@ export interface RegistrationResult {
 export function useRegisterForEvent() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ row, signedIn }: { row: RegistrationInsert; signedIn: boolean }): Promise<RegistrationResult> => {
+    mutationFn: async ({
+      row,
+      signedIn,
+      captchaToken,
+    }: {
+      row: RegistrationInsert;
+      signedIn: boolean;
+      /** Turnstile token for this attempt, when the CAPTCHA is on (guests only). */
+      captchaToken?: string;
+    }): Promise<RegistrationResult> => {
       if (signedIn) {
         // Members can read their own registration back, so we report the stored status. No row comes back when the
         // address was already registered by someone else (the database accepts it silently so it cannot be used to
@@ -163,6 +173,7 @@ export function useRegisterForEvent() {
       }
       // Guests cannot read rows back (SCHEMA.md §11): predict from fresh counts, then insert without .select().
       const counts = await fetchRegistrationCounts(row.event_id).catch(() => null);
+      await ensureCaptchaPass(captchaToken, { form: 'event_registration', email: row.email, eventId: row.event_id });
       const { error } = await supabase.from('event_registrations').insert(row);
       if (error) throw error;
       return { status: predictRegistrationStatus(counts, row.attendees_count ?? 1), confirmed: false };
@@ -179,7 +190,8 @@ export function useRegisterForEvent() {
 export function useSubmitPrayerRequest() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (row: PrayerInsert) => {
+    mutationFn: async ({ captchaToken, ...row }: PrayerInsert & { captchaToken?: string }) => {
+      await ensureCaptchaPass(captchaToken, { form: 'prayer_request', email: row.email, body: row.request });
       // Anonymous insert: never .select() — anon has no read access (and must not have any).
       const { error } = await supabase.from('prayer_requests').insert(row);
       if (error) throw error;
@@ -261,7 +273,18 @@ export function useTestimonyImageUrl(path: string | null | undefined) {
 export function useSubmitTestimony() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ row, image, userId }: { row: Omit<TestimonyInsert, 'image_path'>; image: File | null; userId: string | null }) => {
+    mutationFn: async ({
+      row,
+      image,
+      userId,
+      captchaToken,
+    }: {
+      row: Omit<TestimonyInsert, 'image_path'>;
+      image: File | null;
+      userId: string | null;
+      /** Turnstile token for this attempt, when the CAPTCHA is on (guests only). */
+      captchaToken?: string;
+    }) => {
       let imagePath: string | null = null;
       if (image) {
         // Uploads need an account (bucket policy: own folder <uid>/…). The form only offers it when signed in.
@@ -276,6 +299,7 @@ export function useSubmitTestimony() {
           });
         }
       }
+      await ensureCaptchaPass(captchaToken, { form: 'testimony', email: row.email, body: row.body });
       const { error } = await supabase.from('testimonies').insert({ ...row, image_path: imagePath });
       if (error) {
         // Do not leave an orphaned upload behind.

@@ -199,6 +199,13 @@ describe('history', () => {
     // A checkout the donor left at the gateway in this browser is hidden at once, but only while it is pending.
     expect(visibleHistory(rows, now, new Set(['a', 'c'])).map((r) => r.id)).toEqual(['c', 'd']);
     expect(visibleHistory([{ id: 'x', status: 'pending' as const, created_at: '2026-12-18T09:59:00Z' }], now)).toEqual([]);
+    // Closed unpaid by the reconcile job: hidden. Cancelled for any other reason: shown. Paid late: shown.
+    const closed = [
+      { id: 'e', status: 'cancelled' as const, created_at: '2026-12-01T10:00:00Z', abandoned_at: '2026-12-08T10:00:00Z' },
+      { id: 'f', status: 'cancelled' as const, created_at: '2026-12-01T10:00:00Z', abandoned_at: null },
+      { id: 'g', status: 'paid' as const, created_at: '2026-12-01T10:00:00Z', abandoned_at: '2026-12-08T10:00:00Z' },
+    ];
+    expect(visibleHistory(closed, now).map((r) => r.id)).toEqual(['f', 'g']);
   });
 
   describe('regular gifts', () => {

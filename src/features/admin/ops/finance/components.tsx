@@ -10,6 +10,11 @@ import { useFinanceAction } from './api';
 import { useDonation, type DonationStatus } from './queries';
 import { frequencyLabel, providerLabel, receiptHtml, receiptRows, type ReceiptData } from './receipt';
 
+/** Shown beside the status of a gift or regular gift whose checkout was never paid (docs/PAYMENTS.md §6.2). */
+export function AbandonedBadge({ at }: { at: string | null | undefined }) {
+  return at ? <Badge>Never paid</Badge> : null;
+}
+
 export const DONATION_TONES: Record<DonationStatus, 'success' | 'warning' | 'danger' | 'neutral'> = {
   paid: 'success',
   pending: 'warning',
@@ -83,6 +88,7 @@ function DonationBody({ id }: { id: string }) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-2">
         <StatusBadge value={d.status} tones={DONATION_TONES} />
+        <AbandonedBadge at={d.status === 'cancelled' ? d.abandoned_at : null} />
         {d.refunded_amount_cents > 0 && d.status === 'paid' && <Badge tone="warning">Partly refunded</Badge>}
         {d.subscription_id && <Badge>Recurring charge</Badge>}
       </div>
@@ -106,6 +112,11 @@ function DonationBody({ id }: { id: string }) {
           items={[
             { label: 'Status', value: <StatusBadge value={d.status} tones={DONATION_TONES} /> },
             { label: 'Started', value: formatDate(d.created_at) },
+            {
+              label: 'Checkout expired',
+              value: d.abandoned_at ? `${formatDate(d.abandoned_at)}${d.status === 'cancelled' ? ' (no payment was received)' : ' (paid later)'}` : null,
+              hidden: !d.abandoned_at,
+            },
             { label: 'Failed', value: d.failed_at ? `${formatDate(d.failed_at)}${d.failure_reason ? ` — ${d.failure_reason}` : ''}` : null, hidden: !d.failed_at },
             { label: 'Gateway fee', value: d.fee_cents !== null ? formatMoney(d.fee_cents, d.currency) : null, hidden: d.fee_cents === null },
             { label: 'Net received', value: d.net_cents !== null ? formatMoney(d.net_cents, d.currency) : null, hidden: d.net_cents === null },

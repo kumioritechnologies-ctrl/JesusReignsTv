@@ -1,3 +1,5 @@
+import { abuseErrorMessage } from '@/lib/captcha';
+
 /** Postgres / PostgREST errors arrive as objects with a SQLSTATE `code`. */
 export function errorCode(err: unknown): string | null {
   if (err && typeof err === 'object' && 'code' in err && typeof err.code === 'string') return err.code;
@@ -18,6 +20,8 @@ const NETWORK = 'We could not reach the server. Check your connection and try ag
 
 /** A sentence for a failed event registration (SCHEMA.md §11: 23505 already registered, P0001 closed). */
 export function registrationErrorMessage(err: unknown): string {
+  const abuse = abuseErrorMessage(err, 'registration'); // flood limit reached, or the security check did not pass
+  if (abuse) return abuse;
   const code = errorCode(err);
   if (code === '23505') {
     return 'You are already registered for this event with this email address. Your confirmation email has the details.';
@@ -33,6 +37,8 @@ export function registrationErrorMessage(err: unknown): string {
 
 /** A sentence for a failed prayer request or testimony submission. */
 export function submissionErrorMessage(err: unknown, what: 'prayer request' | 'testimony'): string {
+  const abuse = abuseErrorMessage(err, what);
+  if (abuse) return abuse;
   const code = errorCode(err);
   if (code === '23514' || code === '22023' || code === '22001') {
     return `Some details in your ${what} were not accepted. Check the form and try again.`;

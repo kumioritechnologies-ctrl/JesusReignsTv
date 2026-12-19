@@ -1,7 +1,8 @@
 import { Helmet } from 'react-helmet-async';
 import { useLocation } from 'react-router-dom';
 import { SITE_NAME, SITE_URL } from '@/lib/utils';
-import { DEFAULT_DESCRIPTION, DEFAULT_OG_IMAGE_PATH, DEFAULT_TITLE } from '@/lib/seoDefaults';
+import { useContent } from '@/lib/content/useContent';
+import { DEFAULT_DESCRIPTION, DEFAULT_OG_IMAGE_PATH, DEFAULT_TITLE, seoOverridesFrom } from '@/lib/seoDefaults';
 
 interface SeoProps {
   /** Page title without the site name; the site name is appended. */
@@ -15,13 +16,19 @@ interface SeoProps {
   jsonLd?: Record<string, unknown> | Record<string, unknown>[];
 }
 
-/** Per-page title, description, canonical URL, Open Graph/Twitter cards and structured data. */
-export function Seo({ title, description = DEFAULT_DESCRIPTION, image, type = 'website', noindex, jsonLd }: SeoProps) {
+/**
+ * Per-page title, description, canonical URL, Open Graph/Twitter cards and structured data.
+ * A page without its own description or image uses the defaults staff set in admin (Website content → Search and
+ * sharing), and the code values in seoDefaults.ts when nothing is saved.
+ */
+export function Seo({ title, description: pageDescription, image, type = 'website', noindex, jsonLd }: SeoProps) {
   const { pathname } = useLocation();
+  const defaults = seoOverridesFrom(useContent('site.seo'));
+  const description = pageDescription ?? defaults.description ?? DEFAULT_DESCRIPTION;
   const fullTitle = title ? `${title} | ${SITE_NAME}` : DEFAULT_TITLE;
   const origin = SITE_URL || (typeof window !== 'undefined' ? window.location.origin : '');
   const canonical = `${origin}${pathname === '/' ? '' : pathname}` || undefined;
-  const ogImage = image ?? `${origin}${DEFAULT_OG_IMAGE_PATH}`;
+  const ogImage = image ?? defaults.image ?? `${origin}${DEFAULT_OG_IMAGE_PATH}`;
   const desc = description.length > 160 ? `${description.slice(0, 157).trimEnd()}…` : description;
 
   return (

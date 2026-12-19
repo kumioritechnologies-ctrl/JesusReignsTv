@@ -224,6 +224,12 @@ function EventForm({ open, event, onClose, onSaved }: Props) {
         <FormErrorMessage message={formError} />
         {event && !editing && <FormMessage tone="info">This is a copy. Check the date and details, then create it. It starts as a draft.</FormMessage>}
         {event?.is_placeholder && <FormMessage tone="info">This is a placeholder event. Replace the [Placeholder] text with confirmed details.</FormMessage>}
+        {editing && (event?.status === 'published' || event?.status === 'postponed') && (
+          <FormMessage tone="info">
+            People who registered are emailed automatically when you save a change to the date, time or venue, or when the event is postponed or
+            cancelled. Other edits do not send an email.
+          </FormMessage>
+        )}
 
         <TextField label="Title" maxLength={200} error={errors.title?.message} {...register('title')} />
         <TextField

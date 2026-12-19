@@ -6,7 +6,9 @@ import { PermanentEmailError } from '../_shared/email/errors.ts';
 import { type EmailProvider, formatMailbox, type OutgoingEmail, resendProvider } from '../_shared/email/provider.ts';
 import { SAMPLES } from '../_shared/email/testdata/samples.ts';
 import { renderEmail } from '../_shared/email/templates.ts';
+import { loadMaintenanceConfig, runMaintenance } from './maintenance.ts';
 import { secretsMatch } from './secret.ts';
+import { confirmationSkipReason, confirmTokenHash, databaseStore } from './store.ts';
 import { buildOutgoing, type OutboxRow, type OutboxStore, processOutbox } from './worker.ts';
 
 const OPTS = {
@@ -300,4 +302,179 @@ Deno.test('outgoing message: a link-like recipient name is not used as the To di
   assertEquals(buildOutgoing(evil, rendered, OPTS).to.name, null);
   const ok = row('prayer_request_received', sample('prayer_request_received'), { recipient_name: 'Thandi Nkosi' });
   assertEquals(buildOutgoing(ok, rendered, OPTS).to.name, 'Thandi Nkosi');
+});
+
+// ----------------------------------------------------------------------------- lists, confirmation, ministry updates, maintenance
+
+Deno.test('outgoing message: one-click unsubscribe carries the list for member and partner updates', () => {
+  const ctx = { siteUrl: OPTS.siteUrl, recipientEmail: 'a@example.test', recipientName: null, createdAt: new Date('2026-12-18T12:00:00Z') };
+  const payload = sample('ministry_update');
+  const member = row('ministry_update', payload);
+  const m = buildOutgoing(member, renderEmail(member.template_key, member.payload, ctx), OPTS);
+  assertEquals(m.headers['List-Unsubscribe'], `<${OPTS.oneClickUnsubscribeBase}?token=${payload.unsubscribe_token}&list=ministry>`);
+  assertEquals(m.headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click');
+  assertEquals(m.subject, payload.subject);
+  const news = row('ministry_update', { ...payload, list: 'newsletter' });
+  const n = buildOutgoing(news, renderEmail(news.template_key, news.payload, ctx), OPTS);
+  assertEquals(n.headers['List-Unsubscribe'], `<${OPTS.oneClickUnsubscribeBase}?token=${payload.unsubscribe_token}>`);
+  // The confirmation and event emails are not list mail.
+  for (const key of ['newsletter_confirm', 'event_update']) {
+    const r = row(key, sample(key));
+    assertEquals(buildOutgoing(r, renderEmail(r.template_key, r.payload, ctx), OPTS).headers['List-Unsubscribe'], undefined);
+  }
+});
+
+Deno.test('confirmation link: sent only while it is the current, unused, unexpired link of an unconfirmed address', async () => {
+  const now = Date.parse('2026-12-18T12:00:00Z');
+  const token = sample('newsletter_confirm').confirm_token as string;
+  const hash = await confirmTokenHash(token);
+  assertEquals(hash.length, 64);
+  // Same function as public.newsletter_token_hash (sha256, hex): a known vector.
+  assertEquals(await confirmTokenHash('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+  const current = { token_hash: hash, expires_at: '2026-12-20T12:00:00Z', used_at: null };
+  assertEquals(confirmationSkipReason({ status: 'pending' }, current, hash, now), null);
+  assertEquals(confirmationSkipReason({ status: 'unsubscribed' }, current, hash, now), null); // coming back: still needs the link
+  assertStringIncludes(confirmationSkipReason({ status: 'subscribed' }, current, hash, now)!, 'already confirmed');
+  assertStringIncludes(confirmationSkipReason(null, current, hash, now)!, 'no longer exists');
+  assertStringIncludes(confirmationSkipReason({ status: 'pending' }, { ...current, token_hash: 'f'.repeat(64) }, hash, now)!, 'newer confirmation link');
+  assertStringIncludes(confirmationSkipReason({ status: 'pending' }, null, hash, now)!, 'newer confirmation link');
+  assertStringIncludes(confirmationSkipReason({ status: 'pending' }, current, null, now)!, 'newer confirmation link');
+  assertStringIncludes(confirmationSkipReason({ status: 'pending' }, { ...current, used_at: '2026-12-18T11:00:00Z' }, hash, now)!, 'already used');
+  assertStringIncludes(confirmationSkipReason({ status: 'pending' }, { ...current, expires_at: '2026-12-18T11:59:59Z' }, hash, now)!, 'expired');
+});
+
+/** A minimal stand-in for the supabase-js client: records calls, answers from the given tables. */
+function fakeDb(opts: {
+  claimed?: Array<Record<string, unknown>>;
+  updates?: Array<{ id: string; subject: string; body: string }>;
+  failUpdates?: boolean;
+  rpc?: (name: string, args: Record<string, unknown>) => unknown;
+}) {
+  const calls: Array<[string, unknown]> = [];
+  const db = {
+    rpc(name: string, args: Record<string, unknown>) {
+      calls.push([name, args]);
+      if (name === 'claim_email_batch') return Promise.resolve({ data: opts.claimed ?? [], error: null });
+      return Promise.resolve({ data: opts.rpc?.(name, args) ?? null, error: null });
+    },
+    from(table: string) {
+      return {
+        select: () => ({
+          in: (_col: string, ids: string[]) => {
+            calls.push([`select ${table}`, ids]);
+            if (opts.failUpdates) return Promise.resolve({ data: null, error: new Error('connection lost') });
+            return Promise.resolve({ data: (opts.updates ?? []).filter((u) => ids.includes(u.id)), error: null });
+          },
+        }),
+      };
+    },
+  };
+  // deno-lint-ignore no-explicit-any
+  return { db: db as any, calls };
+}
+
+const claimedRow = (template_key: string, payload: unknown, n: number) => ({
+  id: `00000000-0000-4000-9000-${String(n).padStart(12, '0')}`,
+  template_key,
+  recipient_email: `c${n}@example.test`,
+  recipient_name: null,
+  payload,
+  attempts: 1,
+  max_attempts: 5,
+  created_at: '2026-12-18T12:00:00Z',
+  related_table: null,
+  related_id: null,
+  status: 'sending',
+  dedupe_key: 'not passed on',
+});
+
+Deno.test('claim: ministry update rows get their subject and body from the update record, once per update', async () => {
+  const stored = sample('ministry_update');
+  const base = { update_id: stored.update_id, list: 'newsletter', unsubscribe_token: stored.unsubscribe_token };
+  const { db, calls } = fakeDb({
+    claimed: [claimedRow('ministry_update', base, 1), claimedRow('ministry_update', base, 2), claimedRow('member_welcome', { first_name: 'A' }, 3)],
+    updates: [{ id: stored.update_id as string, subject: 'Stored subject', body: 'Stored body, long enough.' }],
+  });
+  const rows = await databaseStore(db).claim(20);
+  assertEquals(rows.length, 3);
+  assertEquals(rows[0]!.payload, { ...base, subject: 'Stored subject', body: 'Stored body, long enough.' });
+  assertEquals(rows[1]!.payload, { ...base, subject: 'Stored subject', body: 'Stored body, long enough.' });
+  assertEquals(rows[2]!.payload, { first_name: 'A' });
+  assertEquals(calls.filter((c) => c[0] === 'select ministry_updates').length, 1, 'one lookup for the whole batch');
+  assert(!('dedupe_key' in rows[0]!), 'only the documented columns are passed to the worker');
+  // The content always comes from the record: values smuggled into the queued payload are overwritten.
+  const { db: db2 } = fakeDb({
+    claimed: [claimedRow('ministry_update', { ...base, subject: 'Forged', body: 'Forged body text here' }, 4)],
+    updates: [{ id: stored.update_id as string, subject: 'Stored subject', body: 'Stored body, long enough.' }],
+  });
+  assertEquals(((await databaseStore(db2).claim(20))[0]!.payload as Record<string, unknown>).subject, 'Stored subject');
+});
+
+Deno.test('claim: if the update content cannot be read, those rows go back for retry and the rest are sent', async () => {
+  const stored = sample('ministry_update');
+  const base = { update_id: stored.update_id, list: 'newsletter', unsubscribe_token: stored.unsubscribe_token };
+  const { db, calls } = fakeDb({
+    claimed: [claimedRow('ministry_update', base, 1), claimedRow('member_welcome', { first_name: 'A' }, 2)],
+    failUpdates: true,
+  });
+  const warn = console.warn;
+  console.warn = () => {};
+  let rows;
+  try {
+    rows = await databaseStore(db).claim(20);
+  } finally {
+    console.warn = warn;
+  }
+  assertEquals(rows.map((r) => r.template_key), ['member_welcome']);
+  const retried = calls.filter((c) => c[0] === 'mark_email_failed');
+  assertEquals(retried.length, 1);
+  assertEquals((retried[0]![1] as { email_id: string }).email_id, '00000000-0000-4000-9000-000000000001');
+});
+
+Deno.test('claim: a ministry update whose record is gone is left without content and fails permanently when rendered', async () => {
+  const stored = sample('ministry_update');
+  const base = { update_id: stored.update_id, list: 'newsletter', unsubscribe_token: stored.unsubscribe_token };
+  const { db } = fakeDb({ claimed: [claimedRow('ministry_update', base, 1)], updates: [] });
+  const rows = await databaseStore(db).claim(20);
+  const { store, log } = fakeStore(rows);
+  const { provider, sent } = fakeProvider();
+  const s = await processOutbox(store, provider, OPTS);
+  assertEquals([s.sent, s.failed], [0, 1]);
+  assertEquals(sent.length, 0);
+  assertStringIncludes(log[0]![2]!, 'payload.subject is required');
+});
+
+Deno.test('maintenance config: defaults, valid overrides, and refusal of unsafe values', () => {
+  assertEquals(loadMaintenanceConfig(() => undefined), { retentionDays: 90, pendingDays: 30 });
+  assertEquals(loadMaintenanceConfig((n) => ({ EMAIL_RETENTION_DAYS: '365', NEWSLETTER_PENDING_DAYS: '14' })[n]), { retentionDays: 365, pendingDays: 14 });
+  assertEquals(loadMaintenanceConfig((n) => ({ EMAIL_RETENTION_DAYS: '  ' })[n]).retentionDays, 90);
+  for (const bad of ['0', '6', '-1', '12.5', 'ninety', '99999']) {
+    assertThrows(() => loadMaintenanceConfig((n) => (n === 'EMAIL_RETENTION_DAYS' ? bad : undefined)), Error, 'EMAIL_RETENTION_DAYS');
+  }
+  assertThrows(() => loadMaintenanceConfig((n) => (n === 'NEWSLETTER_PENDING_DAYS' ? '1' : undefined)), Error, 'NEWSLETTER_PENDING_DAYS');
+});
+
+Deno.test('maintenance: purges in batches until a batch is not full, then removes unconfirmed sign-ups', async () => {
+  const batches = [5000, 5000, 12];
+  const { db, calls } = fakeDb({ rpc: (name) => (name === 'purge_email_outbox' ? batches.shift() : 3) });
+  const s = await runMaintenance(db, { retentionDays: 120, pendingDays: 30 });
+  assertEquals(s, { retentionDays: 120, outboxDeleted: 10012, pendingDays: 30, unconfirmedDeleted: 3, more: false });
+  assertEquals(calls.filter((c) => c[0] === 'purge_email_outbox').length, 3);
+  assertEquals(calls[0], ['purge_email_outbox', { retention_days: 120, max_rows: 5000 }]);
+  assertEquals(calls.at(-1), ['purge_unconfirmed_newsletter', { max_age_days: 30 }]);
+});
+
+Deno.test('maintenance: stops at the time budget and says there is more to do', async () => {
+  const { db, calls } = fakeDb({ rpc: (name) => (name === 'purge_email_outbox' ? 5000 : 0) });
+  let t = 0;
+  const s = await runMaintenance(db, { retentionDays: 90, pendingDays: 30 }, { timeBudgetMs: 100, now: () => (t += 60) });
+  assertEquals(s.more, true);
+  assertEquals(s.outboxDeleted, 10000);
+  assertEquals(calls.filter((c) => c[0] === 'purge_email_outbox').length, 2);
+});
+
+Deno.test('maintenance: a database error is not swallowed', async () => {
+  const db = { rpc: () => Promise.resolve({ data: null, error: new Error('permission denied') }) };
+  // deno-lint-ignore no-explicit-any
+  await assertRejects(() => runMaintenance(db as any, { retentionDays: 90, pendingDays: 30 }), Error, 'permission denied');
 });

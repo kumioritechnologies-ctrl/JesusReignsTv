@@ -2,7 +2,8 @@
 // changes. No I/O here, so every branch is unit tested (plan.test.ts). process.ts applies the plan.
 //
 // The donations_lifecycle trigger is the final guard on donation status transitions:
-//   pending -> paid | failed | cancelled ; failed -> paid | cancelled ; paid -> refunded
+//   pending -> paid | failed | cancelled ; failed -> paid | cancelled ; paid -> refunded ;
+//   cancelled -> paid only for a gift that was expired as abandoned (abandoned_at set)
 // This planner never asks for anything outside those, so a stale / out-of-order / replayed notification becomes a
 // recorded no-op or rejection instead of a trigger error.
 import type { Frequency, VerifiedNotification } from './provider.ts';
@@ -19,6 +20,11 @@ export interface DonationState {
   provider: string;
   provider_payment_id: string | null;
   subscription_id: string | null;
+  /**
+   * The gift was expired as an abandoned checkout (status cancelled + abandoned_at, docs/PAYMENTS.md §6.2). A late
+   * successful payment may still complete it; nothing else may change it.
+   */
+  abandoned?: boolean;
 }
 
 export interface SubscriptionState {
@@ -29,6 +35,8 @@ export interface SubscriptionState {
   frequency: 'monthly' | 'annual';
   failure_count: number;
   cancel_requested_at: string | null;
+  /** Expired because its first payment never arrived (status cancelled + abandoned_at). Nobody asked to cancel it. */
+  abandoned?: boolean;
 }
 
 export interface PlanState {
@@ -93,7 +101,9 @@ export function planNotification(n: VerifiedNotification, s: PlanState): Plan {
         kind: 'activate_or_renew',
         firstPayment,
         storeToken: !!n.subscriptionToken,
-        cancelAtGateway: !!n.subscriptionToken && (sub.status === 'cancelled' || sub.cancel_requested_at !== null),
+        // An abandoned subscription was expired by the system, not cancelled by anyone: a late first payment
+        // revives it instead of being stopped at the gateway.
+        cancelAtGateway: !!n.subscriptionToken && ((sub.status === 'cancelled' && !sub.abandoned) || sub.cancel_requested_at !== null),
       }
       : null;
   const failedEffect = (firstPayment: boolean): SubscriptionEffect | null => (sub ? { kind: 'payment_failed', firstPayment } : null);
@@ -127,12 +137,15 @@ export function planNotification(n: VerifiedNotification, s: PlanState): Plan {
     };
   }
 
-  // 2. The first (or only) charge for this reference.
-  if (d.status === 'pending' || d.status === 'failed') {
+  // 2. The first (or only) charge for this reference. An abandoned gift (expired, never paid) is still waiting for
+  //    its first charge: a late success completes it, a late failure changes nothing.
+  const expired = d.status === 'cancelled' && d.abandoned === true;
+  if (d.status === 'pending' || d.status === 'failed' || expired) {
     if (n.amountCents !== d.amount_cents) {
       return { kind: 'reject', reason: `amount_mismatch: expected ${d.amount_cents} cents, gateway reported ${n.amountCents}` };
     }
     if (to === 'failed' && d.status === 'failed') return { kind: 'noop', note: 'first charge already failed' };
+    if (to === 'failed' && expired) return { kind: 'noop', note: 'gift had already expired unpaid; nothing to change' };
     return {
       kind: 'update_donation',
       donationId: d.id,

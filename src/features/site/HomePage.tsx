@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useIsFetching } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
 import { Seo } from '@/components/ui';
+import { PublicAnnouncements } from '@/features/announcements/PublicAnnouncements';
 import { useContent } from '@/lib/content';
 import { SITE_URL } from '@/lib/utils';
 import { HomeHero } from './components/HomeHero';
@@ -65,6 +66,7 @@ export default function HomePage() {
         ]}
       />
       <HomeHero latest={latest.data} latestLoading={latest.isPending} />
+      <PublicAnnouncements />
       <LatestMessageSection
         latest={latest.data}
         isLoading={latest.isPending}

@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
+import { ensureCaptchaPass } from '@/lib/captcha';
 import type { Database } from '@/integrations/supabase/types';
 import { cancelRecurringGift } from './api';
 import type { GivingOption } from './money';
@@ -181,7 +182,9 @@ export function useCancelRecurringGift(userId: string | undefined) {
 
 export function useSubmitPartnershipOffer() {
   return useMutation({
-    mutationFn: async (row: Tables['partnership_offers']['Insert']) => {
+    mutationFn: async ({ captchaToken, ...row }: Tables['partnership_offers']['Insert'] & { captchaToken?: string }) => {
+      // When the CAPTCHA is on, the token is exchanged for a server-side pass for this exact offer (src/lib/captcha).
+      await ensureCaptchaPass(captchaToken, { form: 'partnership_offer', email: row.email, body: row.message });
       // Anonymous insert: no .select() (anon cannot read rows back). Status/user/handler are forced server-side.
       const { error } = await supabase.from('partnership_offers').insert(row);
       if (error) throw error;

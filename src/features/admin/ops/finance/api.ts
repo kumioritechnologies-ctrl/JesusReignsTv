@@ -53,13 +53,39 @@ export interface CancelSubscriptionInput {
   reason?: string;
 }
 
-export type FinanceAction = ManualDonationInput | MarkRefundedInput | ResolveRefundInput | CancelSubscriptionInput;
+/** Retry one payment notification (docs/PAYMENTS.md §5.5). */
+export interface ReprocessPaymentEventInput {
+  action: 'reprocess_payment_events';
+  event_row_id: string;
+}
+
+/** Record that finance dealt with a payment notification by hand (docs/PAYMENTS.md §5.6). */
+export interface MarkPaymentEventHandledInput {
+  action: 'mark_payment_event_handled';
+  event_row_id: string;
+  note: string;
+}
+
+export type FinanceAction =
+  | ManualDonationInput
+  | MarkRefundedInput
+  | ResolveRefundInput
+  | CancelSubscriptionInput
+  | ReprocessPaymentEventInput
+  | MarkPaymentEventHandledInput;
 
 interface Results {
   record_manual_donation: { ok: true; donation_id: string; receipt_number: string };
   mark_refunded: { ok: true; donation_id: string; status: 'paid' | 'refunded'; refunded_amount_cents: number };
   resolve_refund_request: { ok: true; refund_request_id: string; status: 'approved' | 'rejected' };
   cancel_subscription: { ok: true; subscription_id: string; status: string };
+  reprocess_payment_events: {
+    ok: true;
+    examined: number;
+    processed: number;
+    needs_attention: { event_row_id: string; event_id: string; error: string | null; received_at: string }[];
+  };
+  mark_payment_event_handled: { ok: true; event_row_id: string; handled_at: string };
 }
 
 /** Drop empty optional strings so the function sees "not given" rather than "". */

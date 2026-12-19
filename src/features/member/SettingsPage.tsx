@@ -3,6 +3,7 @@ import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
+import { useCaptcha } from '@/lib/captcha';
 import { useAuth, type Profile } from '@/lib/auth';
 import { Button, CheckboxField, ConfirmDialog, FormMessage, PageLoader, Seo, TextAreaField, TextField, useToast } from '@/components/ui';
 import { errorMessage, formatDate } from '@/lib/utils';
@@ -101,11 +102,20 @@ function ChangePasswordForm({ email }: { email: string }) {
     defaultValues: { current: '', password: '', confirm: '' },
   });
   const password = useWatch({ control, name: 'password' });
+  const captcha = useCaptcha();
 
   const onSubmit = handleSubmit(async ({ current, password: next }) => {
     setFormError(null);
     // Prove the person at the keyboard knows the current password before changing it.
-    const check = await supabase.auth.signInWithPassword({ email, password: current });
+    // When Auth CAPTCHA is on, a password sign-in needs a token even for someone already signed in.
+    const captchaCheck = captcha.take();
+    if (!captchaCheck.ok) return;
+    const check = await supabase.auth.signInWithPassword({
+      email,
+      password: current,
+      options: { captchaToken: captchaCheck.token },
+    });
+    captcha.reset();
     if (check.error) {
       if (isInvalidCredentials(check.error)) setError('current', { message: 'That is not your current password.' });
       else setFormError(authErrorMessage(check.error, 'We could not check your current password. Please try again.'));
@@ -134,6 +144,7 @@ function ChangePasswordForm({ email }: { email: string }) {
       />
       <PasswordField label="Confirm new password" autoComplete="new-password" error={errors.confirm?.message} {...register('confirm')} />
       <div aria-live="assertive">{formError && <FormMessage tone="error">{formError}</FormMessage>}</div>
+      {captcha.widget}
       <Button type="submit" loading={isSubmitting} className="self-start">
         Change password
       </Button>

@@ -194,3 +194,62 @@ Deno.test('retry after a partial failure: a charge already at the reported statu
   const r = planNotification(n(), st(refunded, null, refunded));
   assertEquals(r.kind === 'noop' && r.alreadyApplied, undefined);
 });
+
+// ------------------------------------------------------------------ abandoned gifts (docs/PAYMENTS.md §6.2)
+
+Deno.test('abandoned once-off gift: a late COMPLETE still marks it paid', () => {
+  const p = planNotification(n(), st(don({ status: 'cancelled', abandoned: true })));
+  assertEquals(p, { kind: 'update_donation', donationId: REF, from: 'cancelled', to: 'paid', recurringCharge: false, subscription: null });
+});
+
+Deno.test('a gift cancelled any other way is not revived by a payment', () => {
+  const p = planNotification(n(), st(don({ status: 'cancelled' })));
+  assertEquals(p.kind === 'reject' && p.reason.startsWith('unexpected_payment'), true);
+  const q = planNotification(n(), st(don({ status: 'cancelled', abandoned: false })));
+  assertEquals(q.kind, 'reject');
+});
+
+Deno.test('abandoned gift: a late FAILED changes nothing; a wrong amount is still rejected', () => {
+  const p = planNotification(n({ status: 'failed', providerStatus: 'FAILED' }), st(don({ status: 'cancelled', abandoned: true })));
+  assertEquals(p.kind, 'noop');
+  assertEquals(p.kind === 'noop' && p.alreadyApplied, undefined);
+  const q = planNotification(n({ amountCents: 100 }), st(don({ status: 'cancelled', abandoned: true })));
+  assertEquals(q.kind === 'reject' && q.reason.startsWith('amount_mismatch'), true);
+});
+
+Deno.test('abandoned recurring gift: a late first payment revives the subscription and is not stopped at the gateway', () => {
+  const p = planNotification(
+    n({ subscriptionToken: 'tok-1' }),
+    st(don({ status: 'cancelled', abandoned: true, frequency: 'monthly', subscription_id: SUB }), sub({ status: 'cancelled', abandoned: true })),
+  );
+  assertEquals(p, {
+    kind: 'update_donation',
+    donationId: REF,
+    from: 'cancelled',
+    to: 'paid',
+    recurringCharge: false,
+    subscription: { kind: 'activate_or_renew', firstPayment: true, storeToken: true, cancelAtGateway: false },
+  });
+});
+
+Deno.test('a subscription a person cancelled is still stopped at the gateway when a payment arrives', () => {
+  const byPerson = planNotification(
+    n({ subscriptionToken: 'tok-1' }),
+    st(don({ frequency: 'monthly', subscription_id: SUB }), sub({ status: 'cancelled' })),
+  );
+  assertEquals(byPerson.kind === 'update_donation' && byPerson.subscription?.kind === 'activate_or_renew' && byPerson.subscription.cancelAtGateway, true);
+  // abandoned AND a cancellation was asked for: the request wins
+  const both = planNotification(
+    n({ subscriptionToken: 'tok-1' }),
+    st(don({ status: 'cancelled', abandoned: true, frequency: 'monthly', subscription_id: SUB }), sub({ status: 'cancelled', abandoned: true, cancel_requested_at: '2026-12-01T00:00:00Z' })),
+  );
+  assertEquals(both.kind === 'update_donation' && both.subscription?.kind === 'activate_or_renew' && both.subscription.cancelAtGateway, true);
+});
+
+Deno.test('failed first charge whose subscription was expired: a late COMPLETE pays it and revives the subscription', () => {
+  const p = planNotification(
+    n({ providerPaymentId: '101', subscriptionToken: 'tok-1' }),
+    st(don({ status: 'failed', provider_payment_id: '100', frequency: 'annual', subscription_id: SUB }), sub({ status: 'cancelled', abandoned: true, frequency: 'annual' })),
+  );
+  assertEquals(p.kind === 'update_donation' && p.from === 'failed' && p.subscription?.kind === 'activate_or_renew' && !p.subscription.cancelAtGateway, true);
+});

@@ -82,3 +82,18 @@ export function submitHostedCheckout(redirect: CheckoutRedirect, doc: Document =
   form.submit();
   return form;
 }
+
+/** What the guest link shows about a regular gift: only what the receipt email already says, plus its status. */
+export interface GuestRegularGift {
+  status: 'pending' | 'active' | 'paused' | 'past_due' | 'cancelled';
+  amount_cents: number;
+  currency: string;
+  frequency: Frequency;
+  can_cancel: boolean;
+}
+
+/**
+ * A giver without an account views or stops their regular gift with the signed link from their receipt email
+ * (docs/PAYMENTS.md §4.1). The token is the only credential; it is sent in the request body, never in a URL.
+ */
+export const guestRegularGift = (token: string, action: 'view' | 'cancel') => invokeFunction<GuestRegularGift>('guest-subscription', { token, action });

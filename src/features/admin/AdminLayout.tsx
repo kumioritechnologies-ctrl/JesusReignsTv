@@ -6,6 +6,7 @@ import { useModalOverlay } from '@/components/layout/useModalOverlay';
 import { PageLoader, Seo, useToast } from '@/components/ui';
 import { canAccess, ROLE_LABELS, useAuth } from '@/lib/auth';
 import { cn } from '@/lib/utils';
+import { useAdminFreshness } from './freshness';
 import { ADMIN_NAV } from './nav';
 
 /**
@@ -21,6 +22,8 @@ export default function AdminLayout() {
   const contentRef = useRef<HTMLDivElement>(null);
   // While the mobile drawer is open the content behind the backdrop is inert and focus moves into the drawer.
   useModalOverlay(open, drawerRef, [contentRef]);
+  // No Realtime: refresh on returning to the tab, and re-read the lists that need attention once a minute.
+  useAdminFreshness();
 
   useEffect(() => {
     if (!open) return;

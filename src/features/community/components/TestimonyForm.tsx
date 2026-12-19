@@ -5,6 +5,7 @@ import { Link } from 'react-router-dom';
 import { ImagePlus, X } from 'lucide-react';
 import { Button, ButtonLink, CheckboxField, FormMessage, Honeypot, TextAreaField, TextField } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { useCaptcha } from '@/lib/captcha';
 import { errorMessage } from '@/lib/utils';
 import { errorCode, submissionErrorMessage } from '../lib/errors';
 import { NAME_DISPLAY_LABELS, NAME_DISPLAY_OPTIONS, type NameDisplay } from '../lib/labels';
@@ -41,6 +42,7 @@ function displayPreview(name: string, pref: NameDisplay) {
 export function TestimonyForm() {
   const { user, profile } = useAuth();
   const submit = useSubmitTestimony();
+  const captcha = useCaptcha({ skip: !!user });
   const [sent, setSent] = useState<Sent | null>(null);
   /** The chosen photo and its local preview URL (an object URL, freed when replaced or on unmount). */
   const [picked, setPicked] = useState<{ file: File; preview: string } | null>(null);
@@ -104,15 +106,19 @@ export function TestimonyForm() {
       setSent(result);
       return;
     }
+    const check = captcha.take();
+    if (!check.ok) return;
     try {
       // Only a photo that passed validation is ever held in `picked`; a rejected file never is.
       const { image_path: _ignored, ...row } = toTestimonyInsert(values, null);
-      await submit.mutateAsync({ row, image: user ? (picked?.file ?? null) : null, userId: user?.id ?? null });
+      await submit.mutateAsync({ row, image: user ? (picked?.file ?? null) : null, userId: user?.id ?? null, captchaToken: check.token });
       setSent(result);
       reset(EMPTY);
       clearImage();
     } catch {
       // shown below from submit.error
+    } finally {
+      captcha.reset();
     }
   });
 
@@ -310,6 +316,8 @@ export function TestimonyForm() {
       </FieldGroup>
 
       <Honeypot {...register('website')} />
+
+      {captcha.widget}
 
       {submit.isError && (
         <FormMessage tone="error">

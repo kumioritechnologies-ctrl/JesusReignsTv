@@ -21,6 +21,19 @@ Deno.serve(handle(async (req) => {
     throw e;
   }
 
+  // Online giving is switched on by setting the gateway's merchant details. Until then, say so plainly instead of
+  // creating a gift that can never be paid.
+  let provider;
+  try {
+    provider = checkoutProvider();
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith('Missing required environment variable')) {
+      console.error(`[create-checkout] gateway not configured: ${e.message}`);
+      throw new HttpError(503, 'Online giving is not open yet. Please check back soon, or contact the ministry about other ways to give.', 'giving_unavailable');
+    }
+    throw e;
+  }
+
   const db = adminClient();
   // Rate limit per caller IP and per donor email before anything is created (sec-app-checkout-no-rate-limit).
   if (!(await takeCheckoutSlot(db, clientIp(req.headers), input.donor.email))) {
@@ -51,7 +64,6 @@ Deno.serve(handle(async (req) => {
     partnerId = (data as { id: string } | null)?.id ?? null;
   }
 
-  const provider = checkoutProvider();
   const donorName = `${input.donor.first_name} ${input.donor.last_name}`.slice(0, 150);
   const displayPreference = input.display_publicly ? 'public_name' : 'anonymous';
   const common = {

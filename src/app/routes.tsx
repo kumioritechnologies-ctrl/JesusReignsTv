@@ -36,6 +36,7 @@ export const routes: RouteObject[] = [
       { path: '/terms', element: page(() => import('@/features/site/TermsPage')) },
       { path: '/donation-policy', element: page(() => import('@/features/site/DonationPolicyPage')) },
       { path: '/newsletter/unsubscribe', element: page(() => import('@/features/site/NewsletterUnsubscribePage')) },
+      { path: '/newsletter/confirm', element: page(() => import('@/features/site/NewsletterConfirmPage')) },
 
       // ── features/media ────────────────────────────────────────────
       { path: '/watch', element: page(() => import('@/features/media/WatchPage')) },
@@ -53,6 +54,7 @@ export const routes: RouteObject[] = [
       { path: '/give', element: page(() => import('@/features/giving/GivePage')) },
       { path: '/give/return', element: page(() => import('@/features/giving/GiveReturnPage')) },
       { path: '/give/cancelled', element: page(() => import('@/features/giving/GiveCancelledPage')) },
+      { path: '/give/manage', element: page(() => import('@/features/giving/ManageRegularGiftPage')) },
 
       // ── features/member (public + auth screens) ───────────────────
       { path: '/membership', element: page(() => import('@/features/member/MembershipPage')) },
@@ -61,6 +63,8 @@ export const routes: RouteObject[] = [
       { path: '/forgot-password', element: page(() => import('@/features/member/ForgotPasswordPage')) },
       { path: '/reset-password', element: page(() => import('@/features/member/ResetPasswordPage')) },
       { path: '/auth/confirm', element: page(() => import('@/features/member/AuthConfirmPage')) },
+      // Where a staff invitation email leads (features/admin/invite): the invited person sets their own password.
+      { path: '/invitation', element: page(() => import('@/features/admin/invite/AcceptInvitationPage')) },
 
       // ── Member dashboard (signed-in members) ──────────────────────
       {
@@ -109,6 +113,7 @@ export const routes: RouteObject[] = [
       { path: 'announcements', element: staff('announcements', () => import('@/features/admin/core/AnnouncementsPage')) },
       { path: 'resources', element: staff('announcements', () => import('@/features/admin/core/ResourcesPage')) },
       { path: 'newsletter', element: staff('newsletter', () => import('@/features/admin/core/NewsletterPage')) },
+      { path: 'updates', element: staff('newsletter', () => import('@/features/admin/core/UpdatesPage')) },
       { path: 'contact', element: staff('contact', () => import('@/features/admin/core/ContactSubmissionsPage')) },
       // features/admin/ops
       { path: 'media', element: staff('media', () => import('@/features/admin/ops/MediaPage')) },
@@ -119,6 +124,7 @@ export const routes: RouteObject[] = [
       { path: 'donations', element: staff('finance', () => import('@/features/admin/ops/DonationsPage')) },
       { path: 'recurring', element: staff('finance', () => import('@/features/admin/ops/RecurringPage')) },
       { path: 'refunds', element: staff('finance', () => import('@/features/admin/ops/RefundsPage')) },
+      { path: 'payment-events', element: staff('finance', () => import('@/features/admin/ops/PaymentEventsPage')) },
       { path: 'giving-settings', element: staff('givingSettings', () => import('@/features/admin/ops/GivingSettingsPage')) },
       { path: '*', element: <Navigate to="/admin" replace /> },
     ],

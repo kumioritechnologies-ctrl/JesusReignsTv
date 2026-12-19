@@ -134,16 +134,18 @@ export const ABANDONED_AFTER_MS = 2 * 3600_000;
  * a status). As soon as the gateway confirms a payment the row is no longer pending and shows again.
  */
 export function isAbandonedCheckout(
-  d: { id: string; status: DonationStatus; created_at: string },
+  d: { id: string; status: DonationStatus; created_at: string; abandoned_at?: string | null },
   now: number,
   leftAtGateway: ReadonlySet<string>,
 ): boolean {
+  // The reconcile job closes a checkout nobody paid as cancelled with abandoned_at set (docs/PAYMENTS.md §6.2).
+  if (d.status === 'cancelled' && d.abandoned_at) return true;
   if (d.status !== 'pending') return false;
   return leftAtGateway.has(d.id) || now - new Date(d.created_at).getTime() >= ABANDONED_AFTER_MS;
 }
 
-/** Gifts to list in a member's history: everything except pending checkouts that were abandoned. */
-export function visibleHistory<T extends { id: string; status: DonationStatus; created_at: string }>(
+/** Gifts to list in a member's history: everything except checkouts that were abandoned (still pending, or closed unpaid). */
+export function visibleHistory<T extends { id: string; status: DonationStatus; created_at: string; abandoned_at?: string | null }>(
   rows: T[],
   now = Date.now(),
   leftAtGateway: ReadonlySet<string> = new Set(),

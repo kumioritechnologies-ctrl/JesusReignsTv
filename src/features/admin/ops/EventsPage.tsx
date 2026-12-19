@@ -251,8 +251,8 @@ export default function EventsPage() {
           }
         }}
       >
-        “{cancelling?.title}” will stay on the website with a Cancelled notice, and registration will close. People who registered are{' '}
-        <strong>not emailed automatically</strong> — export the registration list to let them know.
+        “{cancelling?.title}” will stay on the website with a Cancelled notice, and registration will close. If the event has not taken place yet,
+        everyone with a current registration is <strong>emailed automatically</strong> to tell them it is cancelled.
       </SafeConfirmDialog>
       <SafeConfirmDialog
         open={!!deleting}
