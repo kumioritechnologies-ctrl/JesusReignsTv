@@ -1,14 +1,16 @@
 // Every email the platform sends, keyed by email_outbox.template_key.
 //
 // Database triggers enqueue: member_welcome, account_deletion_requested, prayer_request_received,
-// testimony_received, newsletter_welcome, event_registration_confirmation (docs/SCHEMA.md §8).
+// testimony_received, newsletter_confirm, newsletter_welcome, event_registration_confirmation,
+// event_update (docs/SCHEMA.md §8). send_ministry_update() enqueues ministry_update.
 // Payment functions enqueue: donation_receipt, partnership_confirmation, recurring_payment_failed,
-// subscription_cancelled, refund_processed (docs/PAYMENTS.md §7).
+// subscription_cancelled, refund_processed (docs/PAYMENTS.md §7). The reconcile job enqueues
+// payment_needs_attention for finance staff (docs/PAYMENTS.md §6.3).
 //
 // Templates produce PLAIN TEXT blocks; layout.ts escapes and lays them out. Copy rules
 // (docs/CONVENTIONS.md): plain, warm, direct; no invented ministry facts; giving is always voluntary.
 
-import { PermanentEmailError } from './errors.ts';
+import { PayloadError, PermanentEmailError } from './errors.ts';
 import { siteLink } from './escape.ts';
 import {
   formatDate,
@@ -55,9 +57,17 @@ export interface RenderContext {
 
 type TemplateBody = Omit<EmailDocument, 'siteUrl' | 'year'>;
 
+/**
+ * The list a subscription email belongs to; decides which preference its unsubscribe link turns off.
+ * newsletter: newsletter_subscribers. ministry / events / partners: a member's profile preference
+ * (or, for partners, a giver's "partner updates" choice). docs/EMAILS.md §4.
+ */
+export const EMAIL_LISTS = ['newsletter', 'ministry', 'events', 'partners'] as const;
+export type EmailList = (typeof EMAIL_LISTS)[number];
+
 interface TemplateDef {
   category: EmailCategory;
-  build(p: Payload, ctx: RenderContext): { doc: TemplateBody; unsubscribeToken?: string };
+  build(p: Payload, ctx: RenderContext): { doc: TemplateBody; unsubscribeToken?: string; unsubscribeList?: EmailList };
 }
 
 export interface RenderedEmail {
@@ -66,8 +76,10 @@ export interface RenderedEmail {
   subject: string;
   html: string;
   text: string;
-  /** Present for subscription mail: the newsletter token used for List-Unsubscribe. */
+  /** Present for subscription mail: the token used for List-Unsubscribe. */
   unsubscribeToken?: string;
+  /** Present for subscription mail: the list the token unsubscribes from (default newsletter). */
+  unsubscribeList?: EmailList;
 }
 
 export class UnknownTemplateError extends PermanentEmailError {
@@ -109,6 +121,81 @@ function money(p: Payload, key = 'amount_cents'): string {
 const DONATION_FREQ = ['once', 'monthly', 'annual'] as const;
 const SUB_FREQ = ['monthly', 'annual'] as const;
 const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const CONFIRM_TOKEN_RE = /^[0-9a-f]{64}$/;
+const EVENT_CHANGES = ['cancelled', 'postponed', 'reinstated', 'changed'] as const;
+
+/** "Where" for an event email, from the payload keys `<prefix>is_online`, `<prefix>venue_name`, ... */
+function eventWhere(p: Payload, prefix = ''): string {
+  const isOnline = optBool(p, `${prefix}is_online`) ?? false;
+  const place = [optString(p, `${prefix}venue_name`, 200), optString(p, `${prefix}address`, 300), optString(p, `${prefix}city`, 100), optString(p, `${prefix}country`, 100)]
+    .filter((v): v is string => !!v);
+  return isOnline ? (place.length ? `Online, and at ${place.join(', ')}` : 'Online') : place.join('\n') || 'Details to follow';
+}
+
+/** Staff-written plain text -> paragraphs. Blank lines separate paragraphs; single line breaks are kept. */
+export function textParagraphs(body: string): string[] {
+  return body
+    .replace(/\r\n?/g, '\n')
+    .split(/\n[ \t]*\n+/)
+    .map((para) => para.split('\n').map((line) => line.trimEnd()).join('\n').trim())
+    .filter(Boolean);
+}
+
+const LIST_REASONS: Record<EmailList, string> = {
+  newsletter: 'You are receiving this email because you subscribed to Jesus Reigns TV updates with this address.',
+  ministry: 'You are receiving this email because you chose to receive ministry updates in your Jesus Reigns TV account.',
+  events: 'You are receiving this email because you chose to receive event updates in your Jesus Reigns TV account.',
+  partners: 'You are receiving this email because you asked to receive partner updates from Jesus Reigns TV.',
+};
+
+/**
+ * For a regular gift made without an account: the signed link with which the giver can stop it themselves
+ * (docs/PAYMENTS.md §4.1), and the date it works until. Only a link to our own /give/manage page is accepted.
+ */
+function guestCancelLink(p: Payload, ctx: RenderContext): { href: string; until: string | null } | null {
+  const href = sameSiteUrl(p, 'guest_cancel_url', ctx.siteUrl, null);
+  if (!href || new URL(href).pathname !== '/give/manage') return null;
+  const expires = optDate(p, 'guest_cancel_expires_at');
+  return { href, until: expires ? formatDate(expires) : null };
+}
+
+/** "…until 4 February 2027. It only stops this gift." */
+function guestCancelNote(link: { href: string; until: string | null }, lead: string): Block {
+  return {
+    type: 'note',
+    content: [
+      lead,
+      { link: { href: link.href, label: 'stop this regular gift' } },
+      link.until ? `. The link works until ${link.until} and can only stop this gift.` : '. The link can only stop this gift.',
+    ],
+  };
+}
+
+/** What went wrong with a payment notification, in words for finance staff. Keyed by the start of processing_error. */
+const PAYMENT_PROBLEMS: Array<[prefix: string, text: string]> = [
+  ['amount_mismatch', 'The amount paid does not match the gift'],
+  ['currency_mismatch', 'The currency does not match the gift'],
+  ['unknown_reference', 'No gift matches the payment reference'],
+  ['unexpected_payment', 'A payment arrived for a gift that was not expecting one'],
+  ['payment_id_conflict', 'The payment belongs to a different gift'],
+  ['stale_or_out_of_order', 'The notification arrived out of order'],
+  ['subscription_missing', 'The regular gift for this payment was not found'],
+  ['provider_mismatch', 'The gift was started with a different payment provider'],
+  ['cancel_for_non_subscription', 'A cancellation arrived for a once-off gift'],
+  ['missing_amount', 'The notification had no usable amount'],
+  ['reprocess_unavailable', 'The stored notification could not be checked again'],
+  ['not_confirmed', 'The payment provider did not confirm the notification'],
+  ['processing_failed', 'Processing kept failing'],
+  ['paid after cancellation', 'Paid after a cancellation was requested, and stopping it at the payment provider failed'],
+  ['source', 'Rejected: it did not come from a known payment provider address'],
+  ['merchant', 'Rejected: it was for a different merchant account'],
+  ['not processed in time', 'It was not processed in time'],
+];
+
+function paymentProblem(raw: string | null): string {
+  const text = raw ?? '';
+  return PAYMENT_PROBLEMS.find(([prefix]) => text.startsWith(prefix))?.[1] ?? 'It could not be processed';
+}
 
 const TEMPLATES: Record<string, TemplateDef> = {
   // ---------------------------------------------------------------- membership
@@ -254,6 +341,37 @@ const TEMPLATES: Record<string, TemplateDef> = {
   },
 
   // ---------------------------------------------------------------- newsletter
+  // Double opt-in: the address is not subscribed until the button on the linked page is pressed.
+  newsletter_confirm: {
+    category: 'transactional',
+    build(p, ctx) {
+      const token = reqString(p, 'confirm_token', 64);
+      if (!CONFIRM_TOKEN_RE.test(token)) throw new PayloadError('payload.confirm_token must be 64 hexadecimal characters');
+      const expires = reqDate(p, 'expires_at');
+      const confirmUrl = siteLink(ctx.siteUrl, '/newsletter/confirm', { token });
+      return {
+        doc: {
+          subject: 'Confirm your subscription to Jesus Reigns TV updates',
+          preheader: 'One more step: confirm that you would like to receive ministry updates.',
+          heading: 'Please confirm your subscription',
+          blocks: [
+            greeting(firstWord(ctx.recipientName)),
+            {
+              type: 'p',
+              content: 'Someone, hopefully you, asked to receive ministry updates from Jesus Reigns TV at this address. To make sure it was you, please confirm.',
+            },
+            { type: 'button', label: 'Confirm subscription', href: confirmUrl },
+            {
+              type: 'note',
+              content: `This link works until ${formatDate(expires)}. If you did not ask for this, simply ignore this email: you will not be subscribed and we will not email you again about it.`,
+            },
+          ],
+          reason: 'You are receiving this email because this address was entered in the newsletter form on the Jesus Reigns TV website.',
+        },
+      };
+    },
+  },
+
   newsletter_welcome: {
     category: 'subscription',
     build(p, ctx) {
@@ -261,6 +379,7 @@ const TEMPLATES: Record<string, TemplateDef> = {
       const unsubscribeUrl = siteLink(ctx.siteUrl, '/newsletter/unsubscribe', { token });
       return {
         unsubscribeToken: token,
+        unsubscribeList: 'newsletter',
         doc: {
           subject: 'You are subscribed to Jesus Reigns TV updates',
           preheader: 'Thank you for subscribing. You can unsubscribe at any time.',
@@ -269,13 +388,13 @@ const TEMPLATES: Record<string, TemplateDef> = {
             greeting(firstWord(ctx.recipientName)),
             {
               type: 'p',
-              content: 'You are now subscribed to ministry updates from Jesus Reigns TV by email.',
+              content: 'Your address is confirmed and you are now subscribed to ministry updates from Jesus Reigns TV by email.',
             },
             { type: 'button', label: 'Visit Jesus Reigns TV', href: siteLink(ctx.siteUrl, '/') },
             {
               type: 'note',
               content: [
-                'If you did not subscribe, or you change your mind, you can ',
+                'If you change your mind, you can ',
                 { link: { href: unsubscribeUrl, label: 'unsubscribe with one click' } },
                 '.',
               ],
@@ -348,6 +467,138 @@ const TEMPLATES: Record<string, TemplateDef> = {
     },
   },
 
+  // Queued by the events trigger when staff cancel, postpone, reinstate or move an event
+  // (migration 20261220110002). One per registrant per change; rendered from the payload snapshot.
+  event_update: {
+    category: 'transactional',
+    build(p, ctx) {
+      reqUuid(p, 'registration_id');
+      const change = reqEnum(p, 'change', EVENT_CHANGES);
+      const title = reqString(p, 'event_title', 200);
+      const slug = reqString(p, 'event_slug', 120);
+      const starts = reqDate(p, 'starts_at');
+      const ends = optDate(p, 'ends_at');
+      const dateChanged = optBool(p, 'date_changed') ?? false;
+      const venueChanged = optBool(p, 'venue_changed') ?? false;
+      const previousStarts = optDate(p, 'previous_starts_at');
+      const previousEnds = optDate(p, 'previous_ends_at');
+      const status = optEnum(p, 'registration_status', ['registered', 'waitlisted'] as const);
+      const attendees = optInt(p, 'attendees_count', 1, 100);
+      const contactEmail = optString(p, 'contact_email', 320);
+      const contactPhone = optString(p, 'contact_phone', 40);
+      const contact = [contactEmail, contactPhone].filter((v): v is string => !!v);
+      const eventUrl = SLUG_RE.test(slug) ? siteLink(ctx.siteUrl, `/events/${slug}`) : siteLink(ctx.siteUrl, '/events');
+
+      const when = formatEventWhen(starts, ends, optString(p, 'timezone', 64));
+      const previousWhen = previousStarts ? formatEventWhen(previousStarts, previousEnds, optString(p, 'previous_timezone', 64)) : null;
+      const where = eventWhere(p);
+      const previousWhere = eventWhere(p, 'previous_');
+
+      const rows: Array<[string, string]> = [['Event', title]];
+      if (change === 'cancelled') {
+        rows.push(['Was planned for', when], ['Where', where]);
+      } else {
+        rows.push([dateChanged ? 'New date and time' : 'When', when]);
+        if (dateChanged && previousWhen && previousWhen !== when) rows.push(['Previously', previousWhen]);
+        rows.push([venueChanged ? 'New venue' : 'Where', where]);
+        if (venueChanged && previousWhere !== where) rows.push(['Previous venue', previousWhere]);
+        if (attendees) rows.push(['People', attendees === 1 ? '1 person' : `${attendees} people`]);
+        if (status) rows.push(['Your registration', status === 'registered' ? 'Registered' : 'On the waitlist']);
+      }
+      if (contact.length) rows.push(['Event contact', contact.join('\n')]);
+
+      const what = dateChanged && venueChanged ? 'date and venue' : venueChanged ? 'venue' : 'date or time';
+      const copy = {
+        cancelled: {
+          subject: `Cancelled: ${title}`,
+          preheader: 'An event you registered for has been cancelled.',
+          heading: 'This event has been cancelled',
+          lead: ['We are sorry to let you know that ', { strong: title }, ' has been cancelled. You do not need to do anything.'],
+        },
+        postponed: {
+          subject: `Postponed: ${title}`,
+          preheader: 'An event you registered for has been postponed.',
+          heading: 'This event has been postponed',
+          lead: [
+            { strong: title },
+            dateChanged
+              ? ' has been postponed. The new date is below, and your registration stays in place.'
+              : ' has been postponed. Your registration stays in place, and we will email you when a new date is set.',
+          ],
+        },
+        reinstated: {
+          subject: `Going ahead: ${title}`,
+          preheader: 'An event you registered for is going ahead.',
+          heading: 'This event is going ahead',
+          lead: [{ strong: title }, ' is going ahead, and your registration is still in place. The details are below.'],
+        },
+        changed: {
+          subject: `New ${what}: ${title}`,
+          preheader: `The ${what} of an event you registered for has changed.`,
+          heading: `The ${what} of this event has changed`,
+          lead: ['The ', what, ' of ', { strong: title }, ' has changed. Your registration stays in place. Please check the new details below.'],
+        },
+      }[change] as { subject: string; preheader: string; heading: string; lead: Array<string | { strong: string }> };
+
+      const blocks: Block[] = [greeting(firstWord(ctx.recipientName)), { type: 'p', content: copy.lead }, { type: 'details', rows }];
+      if (change !== 'cancelled') {
+        blocks.push({ type: 'button', label: 'View event details', href: eventUrl });
+        blocks.push({
+          type: 'note',
+          content: [
+            'If you can no longer come, members can cancel from ',
+            { link: { href: siteLink(ctx.siteUrl, '/member/events'), label: 'your events' } },
+            contact.length ? '; otherwise please let the event contact know.' : '; otherwise simply reply to this email.',
+          ],
+        });
+      } else {
+        blocks.push({
+          type: 'note',
+          content: ['You can see what else is coming up on ', { link: { href: siteLink(ctx.siteUrl, '/events'), label: 'our events page' } }, '.'],
+        });
+      }
+
+      return {
+        doc: {
+          subject: copy.subject,
+          preheader: copy.preheader,
+          heading: copy.heading,
+          blocks,
+          reason: 'You are receiving this email because you registered for this Jesus Reigns TV event with this address.',
+        },
+      };
+    },
+  },
+
+  // ---------------------------------------------------------------- ministry updates (bulk)
+  // Written by a ministry administrator in the admin panel. The row's payload holds
+  // { update_id, list, unsubscribe_token }; the worker adds subject and body from the
+  // ministry_updates row when it claims the email (store.ts). Both are plain text.
+  ministry_update: {
+    category: 'subscription',
+    build(p, ctx) {
+      reqUuid(p, 'update_id');
+      const list = reqEnum(p, 'list', EMAIL_LISTS);
+      const token = reqUuid(p, 'unsubscribe_token');
+      const subject = reqString(p, 'subject', 150);
+      const body = reqString(p, 'body', 10_000);
+      const unsubscribeUrl = siteLink(ctx.siteUrl, '/newsletter/unsubscribe', list === 'newsletter' ? { token } : { token, list });
+      const paragraphs = textParagraphs(body);
+      return {
+        unsubscribeToken: token,
+        unsubscribeList: list,
+        doc: {
+          subject,
+          preheader: (paragraphs[0] ?? subject).replace(/\s+/g, ' ').slice(0, 140),
+          heading: subject,
+          blocks: [greeting(firstWord(ctx.recipientName)), ...paragraphs.map((content): Block => ({ type: 'text', content }))],
+          reason: LIST_REASONS[list],
+          unsubscribeUrl,
+        },
+      };
+    },
+  },
+
   // ---------------------------------------------------------------- giving (docs/PAYMENTS.md §7)
   donation_receipt: {
     category: 'essential',
@@ -364,6 +615,7 @@ const TEMPLATES: Record<string, TemplateDef> = {
       const name = optString(p, 'donor_name', 200) ?? ctx.recipientName;
       const recurringCharge = optBool(p, 'is_recurring_charge') ?? false;
       const manageUrl = sameSiteUrl(p, 'manage_url', ctx.siteUrl, null);
+      const guestCancel = manageUrl ? null : guestCancelLink(p, ctx);
 
       const rows: Array<[string, string]> = [
         ['Receipt number', receipt],
@@ -390,6 +642,7 @@ const TEMPLATES: Record<string, TemplateDef> = {
             },
             { type: 'details', rows },
             ...(manageUrl ? [{ type: 'button', label: 'View your giving history', href: manageUrl } as Block] : []),
+            ...(guestCancel ? [guestCancelNote(guestCancel, 'Your regular gift is always voluntary. If you ever want to, you can ')] : []),
             { type: 'note', content: 'If anything on this receipt looks wrong, reply to this email and quote the receipt number.' },
           ],
           reason: 'You are receiving this receipt because a gift to Jesus Reigns TV was made with this address. Receipts cannot be turned off.',
@@ -410,6 +663,7 @@ const TEMPLATES: Record<string, TemplateDef> = {
       const next = optDate(p, 'next_billing_date');
       const name = optString(p, 'donor_name', 200) ?? ctx.recipientName;
       const manageUrl = sameSiteUrl(p, 'manage_url', ctx.siteUrl, null);
+      const guestCancel = manageUrl ? null : guestCancelLink(p, ctx);
       const per = frequency === 'monthly' ? 'month' : 'year';
 
       const rows: Array<[string, string]> = [['Amount', `${amount} per ${per}`]];
@@ -434,9 +688,12 @@ const TEMPLATES: Record<string, TemplateDef> = {
               type: 'p',
               content: manageUrl
                 ? 'Your gift is voluntary. You can cancel it at any time from your giving page.'
+                : guestCancel
+                ? 'Your gift is voluntary. You can stop it yourself at any time with the link below, or simply reply to this email.'
                 : 'Your gift is voluntary. To change or cancel it at any time, simply reply to this email.',
             },
             ...(manageUrl ? [{ type: 'button', label: 'Manage your giving', href: manageUrl } as Block] : []),
+            ...(guestCancel ? [guestCancelNote(guestCancel, 'You do not need an account to ')] : []),
             { type: 'note', content: 'You will receive a receipt by email for every payment.' },
           ],
           reason: 'You are receiving this email because a recurring gift to Jesus Reigns TV was set up with this address.',
@@ -456,6 +713,7 @@ const TEMPLATES: Record<string, TemplateDef> = {
       optInt(p, 'failure_count', 0, 10_000);
       const name = optString(p, 'donor_name', 200) ?? ctx.recipientName;
       const manageUrl = sameSiteUrl(p, 'manage_url', ctx.siteUrl, null);
+      const guestCancel = manageUrl ? null : guestCancelLink(p, ctx);
       const giveUrl = sameSiteUrl(p, 'give_url', ctx.siteUrl, siteLink(ctx.siteUrl, '/give'))!;
 
       const rows: Array<[string, string]> = [
@@ -481,9 +739,12 @@ const TEMPLATES: Record<string, TemplateDef> = {
               type: 'p',
               content: manageUrl
                 ? 'Your partnership is always voluntary. If you would like to continue, you can set up your gift again with up-to-date card details and cancel the old one on your giving page. If you would rather stop, you can cancel it there too.'
+                : guestCancel
+                ? 'Your partnership is always voluntary. If you would like to continue, you can set up your gift again with up-to-date card details. If you would rather stop, you can do that yourself with the link below, or reply to this email.'
                 : 'Your partnership is always voluntary. If you would like to continue, you can set up your gift again with up-to-date card details. If you would rather stop, reply to this email and we will cancel it for you.',
             },
             { type: 'button', label: 'Set up your gift again', href: giveUrl },
+            ...(guestCancel ? [guestCancelNote(guestCancel, 'If you would rather stop, you can ')] : []),
             {
               type: 'note',
               content: manageUrl
@@ -583,6 +844,54 @@ const TEMPLATES: Record<string, TemplateDef> = {
       };
     },
   },
+
+  // ---------------------------------------------------------------- finance staff (docs/PAYMENTS.md §6.3)
+  // Sent once per payment notification that was given up on. The payload is built by the database function
+  // queue_payment_attention_alerts: it never holds giver details or gateway fields, only our own event ids.
+  payment_needs_attention: {
+    category: 'essential',
+    build(p, ctx) {
+      const count = reqInt(p, 'count', 1, 10_000);
+      const events = p.events;
+      if (!Array.isArray(events) || events.length === 0 || events.length > 50) throw new PayloadError('payload.events must be a list of 1 to 50 events');
+      const rows: Array<[string, string]> = events.slice(0, 10).map((raw, i) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new PayloadError(`payload.events[${i}] must be an object`);
+        const e = raw as Payload;
+        reqUuid(e, 'event_row_id');
+        const received = reqDate(e, 'received_at');
+        return [formatDate(received), `${paymentProblem(optString(e, 'problem', 300))}\n${reqString(e, 'event_id', 130)}`];
+      });
+      const many = count !== 1;
+      const more = count - rows.length;
+      const url = siteLink(ctx.siteUrl, '/admin/payment-events');
+
+      return {
+        doc: {
+          subject: many ? `${count} payment notifications need attention` : 'A payment notification needs attention',
+          preheader: 'A payment could not be matched to a gift automatically. Please review it.',
+          heading: many ? 'Payment notifications need attention' : 'A payment notification needs attention',
+          blocks: [
+            greeting(firstWord(ctx.recipientName)),
+            {
+              type: 'p',
+              content: many
+                ? `${count} notifications from the payment provider could not be processed automatically and will not be retried. Money may have been paid without a gift being recorded, so please review them.`
+                : 'A notification from the payment provider could not be processed automatically and will not be retried. Money may have been paid without a gift being recorded, so please review it.',
+            },
+            { type: 'details', rows },
+            ...(more > 0 ? [{ type: 'p', content: `…and ${more} more.` } as Block] : []),
+            { type: 'button', label: 'Review payment notifications', href: url },
+            {
+              type: 'note',
+              content:
+                'On that page you can retry a notification, or mark it as handled once you have dealt with it. You are told about each notification once; it stays on the page until it is processed or handled.',
+            },
+          ],
+          reason: 'You are receiving this email because you hold a finance role at Jesus Reigns TV. Payment alerts cannot be turned off.',
+        },
+      };
+    },
+  },
 };
 
 export const TEMPLATE_KEYS: readonly string[] = Object.freeze(Object.keys(TEMPLATES));
@@ -597,7 +906,7 @@ export function renderEmail(templateKey: string, payload: unknown, ctx: RenderCo
     throw new UnknownTemplateError(`Unknown template_key "${templateKey}". Known keys: ${TEMPLATE_KEYS.join(', ')}`);
   }
   const def = TEMPLATES[templateKey]!;
-  const { doc, unsubscribeToken } = def.build(asPayload(payload), ctx);
+  const { doc, unsubscribeToken, unsubscribeList } = def.build(asPayload(payload), ctx);
   const full: EmailDocument = { ...doc, siteUrl: ctx.siteUrl, year: ctx.createdAt.getUTCFullYear() };
   return {
     templateKey,
@@ -606,5 +915,6 @@ export function renderEmail(templateKey: string, payload: unknown, ctx: RenderCo
     html: renderHtml(full),
     text: renderText(full),
     unsubscribeToken,
+    unsubscribeList,
   };
 }

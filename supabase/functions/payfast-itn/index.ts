@@ -4,10 +4,11 @@
 //
 //   POST /payfast-itn             the ITN itself (from PayFast)
 //   POST /payfast-itn/reconcile   the scheduler (header x-cron-secret: CRON_SECRET): re-process notifications
-//                                 whose processing failed earlier. docs/PAYMENTS.md §6.1 and §13.
+//                                 whose processing failed earlier, expire abandoned gifts, and queue the alert email
+//                                 for notifications that were given up on. docs/PAYMENTS.md §6.1 – §6.3.
 import { adminClient } from '../_shared/auth.ts';
 import { clientIp } from '../_shared/client-ip.ts';
-import { itnDeadlineMs } from '../_shared/payments/config.ts';
+import { abandonedGiftDays, itnDeadlineMs } from '../_shared/payments/config.ts';
 import { processEvent, type ProcessOutcome, recordEvent, recordRejected, reprocessUnprocessedEvents } from '../_shared/payments/process.ts';
 import { getProvider } from '../_shared/payments/providers.ts';
 
@@ -54,11 +55,36 @@ async function reconcile(req: Request): Promise<Response> {
         minAgeMs = v;
       }
     }
-    const result = await reprocessUnprocessedEvents(adminClient(), getProvider, { minAgeMs });
+    const db = adminClient();
+    const result = await reprocessUnprocessedEvents(db, getProvider, { minAgeMs });
     if (result.needs_attention.length) {
       console.error(`[payfast-itn] reconcile: ${result.needs_attention.length} payment notification(s) need attention`, result.needs_attention);
     }
-    return new Response(JSON.stringify({ ok: true, ...result }), { headers: { 'Content-Type': 'application/json' } });
+
+    // Housekeeping after the retries. Each step stands alone: a failure is logged and reported as null, and never
+    // hides the result of the retries above. Both are single database functions (migration 20261220100000).
+    // 1. Checkouts that never received a payment notification (docs/PAYMENTS.md §6.2).
+    let abandoned: { donations: number; subscriptions: number } | null = null;
+    try {
+      const { data, error } = await db.rpc('expire_abandoned_gifts', { p_older_than: `${abandonedGiftDays()} days` });
+      if (error) throw error;
+      abandoned = data as { donations: number; subscriptions: number };
+      if (abandoned.donations || abandoned.subscriptions) {
+        console.log(`[payfast-itn] reconcile: expired ${abandoned.donations} abandoned gift(s) and ${abandoned.subscriptions} unstarted recurring gift(s)`);
+      }
+    } catch (err) {
+      console.error('[payfast-itn] reconcile: expiring abandoned gifts failed', err);
+    }
+    // 2. One alert email to finance staff per notification that has been given up on (docs/PAYMENTS.md §6.3).
+    let alerts: { events: number; emails: number } | null = null;
+    try {
+      const { data, error } = await db.rpc('queue_payment_attention_alerts', {});
+      if (error) throw error;
+      alerts = data as { events: number; emails: number };
+    } catch (err) {
+      console.error('[payfast-itn] reconcile: queueing the finance alert failed', err);
+    }
+    return new Response(JSON.stringify({ ok: true, ...result, abandoned, alerts }), { headers: { 'Content-Type': 'application/json' } });
   } catch (err) {
     console.error('[payfast-itn] reconcile failed', err);
     return text('Reconcile failed', 500);

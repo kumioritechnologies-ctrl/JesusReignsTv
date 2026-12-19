@@ -2,17 +2,18 @@
 // All of these run with the service-role client, AFTER the caller / notification has been verified.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { siteUrl } from './config.ts';
+import { guestCancelLink } from './guest-link.ts';
 import type { PaymentProvider } from './provider.ts';
 
 export const DONATION_COLUMNS =
   'id, status, receipt_number, user_id, partner_id, subscription_id, donor_name, donor_email, donor_phone, donor_country, ' +
   'display_preference, receive_updates, partnership_category_id, project_id, amount_cents, currency, frequency, provider, ' +
-  'provider_payment_id, paid_at, refunded_amount_cents, metadata';
+  'provider_payment_id, paid_at, refunded_amount_cents, metadata, abandoned_at';
 
 export const SUBSCRIPTION_COLUMNS =
   'id, user_id, partner_id, donor_name, donor_email, partnership_category_id, project_id, amount_cents, currency, frequency, ' +
   'status, provider, provider_subscription_id, next_billing_date, started_at, last_payment_at, failure_count, ' +
-  'cancel_requested_at, cancelled_at, cancellation_reason, metadata';
+  'cancel_requested_at, cancelled_at, cancellation_reason, metadata, abandoned_at';
 
 export interface DonationRow {
   id: string;
@@ -37,6 +38,8 @@ export interface DonationRow {
   paid_at: string | null;
   refunded_amount_cents: number;
   metadata: Record<string, unknown>;
+  /** Set when the gift was expired as an abandoned checkout (docs/PAYMENTS.md §6.2). */
+  abandoned_at?: string | null;
 }
 
 export interface SubscriptionRow {
@@ -61,6 +64,13 @@ export interface SubscriptionRow {
   cancelled_at: string | null;
   cancellation_reason: string | null;
   metadata: Record<string, unknown>;
+  /** Set when the recurring gift was expired because its first payment never arrived. */
+  abandoned_at?: string | null;
+}
+
+/** Expired as an abandoned checkout: cancelled by the system, not by a person, and still completable by a late payment. */
+export function isAbandoned(row: { status: string; abandoned_at?: string | null }): boolean {
+  return row.status === 'cancelled' && !!row.abandoned_at;
 }
 
 export async function getDonation(db: SupabaseClient, id: string): Promise<DonationRow | null> {
@@ -147,8 +157,20 @@ function manageUrl(userId: string | null): string | null {
   return userId ? `${siteUrl()}/member/giving` : null;
 }
 
+/**
+ * For a regular gift made without an account: the signed link that lets the giver stop it themselves
+ * (guest-link.ts, docs/PAYMENTS.md §4.1). Empty for members, cancelled gifts, or when the feature is not configured.
+ */
+async function guestCancelFields(
+  sub: Pick<SubscriptionRow, 'id' | 'user_id' | 'status' | 'frequency'> | null,
+): Promise<{ guest_cancel_url: string | null; guest_cancel_expires_at: string | null }> {
+  const link = sub ? await guestCancelLink(sub, siteUrl()) : null;
+  return { guest_cancel_url: link?.url ?? null, guest_cancel_expires_at: link?.expiresAt ?? null };
+}
+
 export async function emailDonationReceipt(db: SupabaseClient, d: DonationRow, isRecurringCharge: boolean): Promise<void> {
-  if (!d.receipt_number) return;
+  if (!d.receipt_number || !d.donor_email) return;
+  const sub = d.subscription_id && !d.user_id ? await getSubscription(db, d.subscription_id) : null;
   await enqueueEmail(db, {
     template_key: 'donation_receipt',
     recipient_email: d.donor_email,
@@ -169,6 +191,7 @@ export async function emailDonationReceipt(db: SupabaseClient, d: DonationRow, i
       donor_name: d.donor_name,
       is_recurring_charge: isRecurringCharge,
       manage_url: manageUrl(d.user_id),
+      ...(await guestCancelFields(sub)),
     },
   });
 }
@@ -192,6 +215,7 @@ export async function emailPartnershipConfirmation(db: SupabaseClient, s: Subscr
       next_billing_date: s.next_billing_date,
       donor_name: s.donor_name,
       manage_url: manageUrl(s.user_id),
+      ...(await guestCancelFields(s)),
     },
   });
 }
@@ -215,11 +239,12 @@ export async function emailRecurringFailed(db: SupabaseClient, s: SubscriptionRo
       donor_name: s.donor_name,
       give_url: `${siteUrl()}/give?frequency=${s.frequency}`,
       manage_url: manageUrl(s.user_id),
+      ...(await guestCancelFields(s)),
     },
   });
 }
 
-export async function emailSubscriptionCancelled(db: SupabaseClient, s: SubscriptionRow, by: 'member' | 'finance' | 'gateway'): Promise<void> {
+export async function emailSubscriptionCancelled(db: SupabaseClient, s: SubscriptionRow, by: 'member' | 'finance' | 'gateway' | 'guest'): Promise<void> {
   await enqueueEmail(db, {
     template_key: 'subscription_cancelled',
     recipient_email: s.donor_email,
@@ -234,7 +259,8 @@ export async function emailSubscriptionCancelled(db: SupabaseClient, s: Subscrip
       frequency: s.frequency,
       category_name: await nameOf(db, 'partnership_categories', s.partnership_category_id),
       cancelled_at: s.cancelled_at,
-      cancelled_by: by,
+      // The giver stopped it themselves either way; the email says "as you asked" for both.
+      cancelled_by: by === 'guest' ? 'member' : by,
       donor_name: s.donor_name,
     },
   });
@@ -271,7 +297,7 @@ export async function cancelSubscription(
   db: SupabaseClient,
   provider: (id: string) => PaymentProvider,
   sub: SubscriptionRow,
-  opts: { by: 'member' | 'finance'; actorId: string; reason: string | null },
+  opts: { by: 'member' | 'finance' | 'guest'; actorId: string | null; reason: string | null },
 ): Promise<SubscriptionRow> {
   if (sub.status === 'cancelled') return sub;
   const now = new Date().toISOString();

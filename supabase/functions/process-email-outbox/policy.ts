@@ -36,6 +36,8 @@ export interface Limit {
 export const UNVERIFIED_TRIGGER_LIMITS: Readonly<Record<string, Limit>> = Object.freeze({
   prayer_request_received: { max: 2, windowHours: 24 },
   testimony_received: { max: 2, windowHours: 24 },
+  // The confirmation link of the double opt-in: anyone can type any address into the form.
+  newsletter_confirm: { max: 3, windowHours: 24 },
   newsletter_welcome: { max: 1, windowHours: 24 },
   event_registration_confirmation: { max: 5, windowHours: 24 },
 });

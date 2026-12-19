@@ -148,7 +148,9 @@ function MemberDialog({ id, onClose }: { id: string | null; onClose: () => void 
                 {q.data?.newsletter
                   ? q.data.newsletter.status === 'subscribed'
                     ? `Subscribed since ${formatDate(q.data.newsletter.created_at)}`
-                    : `Unsubscribed ${formatDate(q.data.newsletter.unsubscribed_at)}`
+                    : q.data.newsletter.status === 'pending'
+                      ? 'Signed up, email address not confirmed yet'
+                      : `Unsubscribed ${formatDate(q.data.newsletter.unsubscribed_at)}`
                   : 'Not subscribed'}
               </Detail>
             </dl>

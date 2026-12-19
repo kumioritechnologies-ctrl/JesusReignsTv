@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Link } from 'react-router-dom';
 import { Button, CheckboxField, FormMessage, Honeypot, SelectField, TextAreaField, TextField } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { useCaptcha } from '@/lib/captcha';
 import { PRAYER_CATEGORIES, PRAYER_CATEGORY_LABELS, prayerSchema, type PrayerForm } from '../lib/schemas';
 import { useSingleFlightSubmit } from '../lib/singleFlight';
 import { submissionErrorMessage, useSubmitPrayerRequest } from '../queries';
@@ -16,6 +17,7 @@ import { submissionErrorMessage, useSubmitPrayerRequest } from '../queries';
 export function PrayerRequestForm() {
   const { user, profile } = useAuth();
   const submit = useSubmitPrayerRequest();
+  const captcha = useCaptcha({ skip: !!user });
   const [sent, setSent] = useState(false);
   const doneRef = useRef<HTMLDivElement>(null);
 
@@ -51,12 +53,16 @@ export function PrayerRequestForm() {
   }, [sent]);
 
   const onSubmit = useSingleFlightSubmit(handleSubmit(async (values) => {
+    const check = captcha.take();
+    if (!check.ok) return;
     try {
-      await submit.mutateAsync(values);
+      await submit.mutateAsync({ ...values, captchaToken: check.token });
       setSent(true);
       reset(defaults);
     } catch {
       // Shown below from submit.error.
+    } finally {
+      captcha.reset();
     }
   }));
 
@@ -128,8 +134,9 @@ export function PrayerRequestForm() {
       <p id="prayer-form-note" className="sr-only">
         Prayer requests are never shown publicly.
       </p>
+      {captcha.widget}
       <div aria-live="polite">
-        {submit.isError && <FormMessage tone="error">{submissionErrorMessage(submit.error)}</FormMessage>}
+        {submit.isError && <FormMessage tone="error">{submissionErrorMessage(submit.error, 'prayer request')}</FormMessage>}
       </div>
       <div>
         <Button type="submit" variant="gold" size="lg" loading={submit.isPending}>

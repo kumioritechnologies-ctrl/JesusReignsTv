@@ -9,6 +9,8 @@ export type Inline = string | { strong: string } | { link: { href: string; label
 
 export type Block =
   | { type: 'p'; content: Inline | Inline[] }
+  /** A paragraph of plain text written by a person (ministry updates): its line breaks are kept. */
+  | { type: 'text'; content: string }
   | { type: 'details'; rows: Array<[label: string, value: string]> }
   | { type: 'button'; label: string; href: string }
   | { type: 'note'; content: Inline | Inline[] };
@@ -79,6 +81,8 @@ function blockHtml(block: Block): string {
   switch (block.type) {
     case 'p':
       return `<p class="text" style="margin:0 0 18px 0;font-family:${SANS};font-size:16px;line-height:26px;color:${BRAND.text};">${inlineHtml(block.content, BRAND.midnight)}</p>`;
+    case 'text':
+      return `<p class="text" style="margin:0 0 18px 0;font-family:${SANS};font-size:16px;line-height:26px;color:${BRAND.text};">${escapeHtml(block.content).replace(/\r?\n/g, '<br>')}</p>`;
     case 'note':
       return `<p class="muted" style="margin:0 0 18px 0;font-family:${SANS};font-size:14px;line-height:22px;color:${BRAND.muted};">${inlineHtml(block.content, BRAND.muted)}</p>`;
     case 'details': {
@@ -109,6 +113,8 @@ function blockText(block: Block): string {
     case 'p':
     case 'note':
       return inlineText(block.content);
+    case 'text':
+      return block.content;
     case 'details':
       return block.rows.map(([label, value]) => `${label}: ${value.replace(/\n/g, ', ')}`).join('\n');
     case 'button':

@@ -74,11 +74,13 @@ export const ADMIN_PAGES: AdminPage[] = [
   { path: '/admin/prayer', title: 'Prayer requests', nav: 'Prayer requests', area: 'prayer' },
   { path: '/admin/testimonies', title: 'Testimonies', nav: 'Testimonies', area: 'testimonies' },
   { path: '/admin/newsletter', title: 'Newsletter subscribers', nav: 'Newsletter subscribers', area: 'newsletter' },
+  { path: '/admin/updates', title: 'Ministry updates', nav: 'Ministry updates', area: 'newsletter' },
   { path: '/admin/contact', title: 'Contact messages', nav: 'Contact messages', area: 'contact' },
   { path: '/admin/partners', title: 'Partners', nav: 'Partners', area: 'partnership' },
   { path: '/admin/donations', title: 'Donations', nav: 'Donations', area: 'finance' },
   { path: '/admin/recurring', title: 'Recurring giving', nav: 'Recurring giving', area: 'finance' },
   { path: '/admin/refunds', title: 'Refunds', nav: 'Refunds', area: 'finance' },
+  { path: '/admin/payment-events', title: 'Payment notifications', nav: 'Payment notifications', area: 'finance' },
   { path: '/admin/giving-settings', title: 'Giving settings', nav: 'Giving settings', area: 'givingSettings' },
   { path: '/admin/roles', title: 'Staff roles', nav: 'Staff roles', area: 'roles' },
 ];

@@ -14,6 +14,7 @@ import {
   ensurePartner,
   getDonation,
   getSubscription,
+  isAbandoned,
   SUBSCRIPTION_COLUMNS,
   type SubscriptionRow,
 } from './records.ts';
@@ -38,13 +39,15 @@ export async function recordEvent(db: SupabaseClient, n: VerifiedNotification): 
   if (inserted) return { state: 'new', eventRowId: inserted.id };
   const { data: existing, error: e2 } = await db
     .from('payment_events')
-    .select('id, processed_at')
+    .select('id, processed_at, handled_at')
     .eq('provider', n.provider)
     .eq('event_id', n.eventId)
     .single();
   if (e2) throw e2;
-  const ex = existing as { id: string; processed_at: string | null };
-  return { state: ex.processed_at ? 'replay' : 'retry', eventRowId: ex.id };
+  const ex = existing as { id: string; processed_at: string | null; handled_at: string | null };
+  // Finance closed this exact notification by hand (docs/PAYMENTS.md §5.6): a resend of it is not applied either,
+  // or money they refunded or recorded another way would be counted again. A different notification still is.
+  return { state: ex.processed_at || ex.handled_at ? 'replay' : 'retry', eventRowId: ex.id };
 }
 
 /** What the webhook knows about a notification that failed authentication (AuthenticateResult when ok is false). */
@@ -168,8 +171,8 @@ export async function processEvent(
     subscriptionId = subscription?.id ?? null;
 
     const plan = planNotification(n, {
-      donation: donation as DonationState | null,
-      subscription,
+      donation: donation ? ({ ...donation, abandoned: isAbandoned(donation) } as DonationState) : null,
+      subscription: subscription ? { ...subscription, abandoned: isAbandoned(subscription) } : null,
       chargeRow: chargeRow as DonationState | null,
     });
 
@@ -347,7 +350,12 @@ async function afterCharge(
     next_billing_date: addBillingPeriod(todaySast(), sub.frequency),
   };
   if (partnerId && !sub.partner_id) patch.partner_id = partnerId;
-  if (sub.status !== 'cancelled') patch.status = 'active';
+  // A subscription that was only expired as abandoned (nobody asked to cancel it) comes back to life when its
+  // first payment arrives late. One cancelled by a person stays cancelled (and is stopped at the gateway below).
+  if (sub.status !== 'cancelled' || (isAbandoned(sub) && !sub.cancel_requested_at)) patch.status = 'active';
+  // Once it has been paid it is no longer "never paid": clear the stamp, so that a later cancellation by the giver
+  // or finance is not shown as an abandoned checkout (and is stopped at the gateway like any other cancelled gift).
+  if (isAbandoned(sub) && patch.status === 'active') patch.abandoned_at = null;
   if (effect.firstPayment) {
     patch.started_at = sub.started_at ?? nowIso;
     patch.provider_subscription_id = sub.provider_subscription_id ?? n.providerPaymentId;
@@ -428,7 +436,10 @@ export async function reprocessUnprocessedEvents(
   if (opts.eventRowId) {
     q = q.eq('id', opts.eventRowId);
   } else {
+    // Finance marked it as dealt with by hand (refunded at the gateway, recorded another way): the job must not
+    // apply it behind their back days later. Only the gateway resending it, or nothing, changes the gift after that.
     q = q
+      .is('handled_at', null)
       .lte('received_at', new Date(now.getTime() - (opts.minAgeMs ?? 2 * 60_000)).toISOString())
       .gte('received_at', new Date(now.getTime() - (opts.maxAgeMs ?? 7 * 24 * 3600_000)).toISOString())
       .order('received_at', { ascending: true })

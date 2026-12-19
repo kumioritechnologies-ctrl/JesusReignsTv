@@ -503,7 +503,7 @@ export async function resourceDownloadUrl(path: string): Promise<string> {
 
 // ═══════════════════════════════════════════════════════════════ newsletter
 
-export type SubscriberFilter = 'all' | 'subscribed' | 'unsubscribed';
+export type SubscriberFilter = 'all' | 'subscribed' | 'pending' | 'unsubscribed';
 
 function subscribersQuery(columns: string, filter: SubscriberFilter, search: string) {
   let q = supabase.from('newsletter_subscribers').select(columns, { count: 'exact' });
@@ -543,7 +543,7 @@ export function useUnsubscribe() {
   return useMutation({
     mutationFn: async (id: string) => {
       const rows = check(
-        await supabase.from('newsletter_subscribers').update({ status: 'unsubscribed' }).eq('id', id).eq('status', 'subscribed').select('id'),
+        await supabase.from('newsletter_subscribers').update({ status: 'unsubscribed' }).eq('id', id).in('status', ['subscribed', 'pending']).select('id'),
       );
       if (rows.length === 0) throw new Error('This address was already unsubscribed, or your role cannot change it.');
     },

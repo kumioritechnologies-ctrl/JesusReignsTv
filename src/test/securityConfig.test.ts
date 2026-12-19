@@ -47,8 +47,11 @@ describe('public/_headers', () => {
     expect(h.get('x-frame-options')).toBe('DENY');
   });
 
-  it('only runs scripts from the site itself', () => {
-    expect(csp.get('script-src')).toEqual(["'self'"]);
+  it('only runs scripts from the site itself and the CAPTCHA provider', () => {
+    // Cloudflare Turnstile (src/lib/captcha) is the one third-party script, loaded only when a site key is configured.
+    expect(csp.get('script-src')).toEqual(["'self'", 'https://challenges.cloudflare.com']);
+    expect(csp.get('script-src')).not.toContain("'unsafe-inline'");
+    expect(csp.get('frame-src')).toContain('https://challenges.cloudflare.com');
     expect(csp.get('default-src')).toEqual(["'self'"]);
     expect(csp.get('object-src')).toEqual(["'none'"]);
     expect(csp.get('base-uri')).toEqual(["'self'"]);

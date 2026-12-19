@@ -160,7 +160,14 @@ WCAG 2.0/2.1/2.2 A+AA rules; fails on `serious`/`critical` impact. Call after th
 
 - `smoke.spec.ts`: every public route (kept in sync with `src/app/routes.tsx` by a test), dynamic video/event
   pages with self-made rows, 404, member/admin guards and `?next=` safety, axe on key pages.
+- `abuse-protection.spec.ts` (helpers in `support/abuse.ts`): flood limits and the CAPTCHA. For the CAPTCHA-on tests it
+  starts **its own** second Vite dev server on port 5183 (`support/captcha-server.mjs`, `E2E_CAPTCHA_PORT` to change it)
+  with `VITE_TURNSTILE_SITE_KEY` set, and stops it afterwards; the shared server on 5173 is not touched. Cloudflare's
+  script is replaced by a stand-in (`mockTurnstile`).
 - `helpers.spec.ts`: self-test of the helpers above.
+- `admin-platform.spec.ts`: staff invitations (invite in the panel, open the email, set a password; server-side
+  refusals), admin lists refreshing on focus and on a timer, public announcements on the home page, the default search
+  description and share image, the header at 200 % text size, and the live sitemap function.
 
 ## Anchor super administrator
 

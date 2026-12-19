@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
+import { abuseErrorMessage, ensureCaptchaPass } from '@/lib/captcha';
 import type { VideoSummary } from '@/components/media';
 import {
   contactSchema,
@@ -8,6 +9,7 @@ import {
   nullIfEmpty,
   prayerSchema,
   type ContactForm,
+  type EmailList,
   type NewsletterForm,
   type PrayerForm,
 } from './lib/schemas';
@@ -162,11 +164,17 @@ export function useTestimonyImageUrl(path: string | null | undefined) {
 
 // ── Anonymous submissions. Inserted WITHOUT .select(): visitors cannot read rows back (SCHEMA.md §11).
 
+/** The Turnstile token for this attempt, when the CAPTCHA is switched on (src/lib/captcha). */
+interface WithCaptcha {
+  captchaToken?: string;
+}
+
 export function useSubmitPrayerRequest() {
   return useMutation({
-    mutationFn: async (input: PrayerForm) => {
+    mutationFn: async (input: PrayerForm & WithCaptcha) => {
       const v = prayerSchema.parse(input);
       if (isBot(v.website)) return; // Spam trap: pretend success, store nothing.
+      await ensureCaptchaPass(input.captchaToken, { form: 'prayer_request', email: nullIfEmpty(v.email), body: v.request });
       const { error } = await supabase.from('prayer_requests').insert({
         name: nullIfEmpty(v.name),
         email: nullIfEmpty(v.email),
@@ -183,9 +191,10 @@ export function useSubmitPrayerRequest() {
 
 export function useSubscribeNewsletter() {
   return useMutation({
-    mutationFn: async ({ input, source }: { input: NewsletterForm; source: string }) => {
+    mutationFn: async ({ input, source, captchaToken }: { input: NewsletterForm; source: string } & WithCaptcha) => {
       const v = newsletterSchema.parse(input);
       if (isBot(v.website)) return;
+      await ensureCaptchaPass(captchaToken, { form: 'newsletter', email: v.email });
       const args: { email: string; source: string; full_name?: string } = { email: v.email, source };
       const name = nullIfEmpty(v.full_name);
       if (name) args.full_name = name;
@@ -197,9 +206,10 @@ export function useSubscribeNewsletter() {
 
 export function useSubmitContact() {
   return useMutation({
-    mutationFn: async (input: ContactForm) => {
+    mutationFn: async (input: ContactForm & WithCaptcha) => {
       const v = contactSchema.parse(input);
       if (isBot(v.website)) return;
+      await ensureCaptchaPass(input.captchaToken, { form: 'contact', email: v.email, body: v.message });
       const { error } = await supabase.from('contact_submissions').insert({
         full_name: v.full_name,
         email: v.email,
@@ -212,18 +222,37 @@ export function useSubmitContact() {
   });
 }
 
+/**
+ * Unsubscribe with the link from an email. `list` says which emails the link is for:
+ * the newsletter (the default), or a member's ministry, event or partner updates.
+ */
 export function useUnsubscribeNewsletter() {
   return useMutation({
-    mutationFn: async (token: string) => {
-      const { data, error } = await supabase.rpc('unsubscribe_newsletter', { token });
+    mutationFn: async ({ token, list }: { token: string; list: EmailList }) => {
+      const { data, error } = await supabase.rpc('unsubscribe_email_list', { token, list });
       if (error) throw error;
       return data;
     },
   });
 }
 
+export type ConfirmResult = 'confirmed' | 'expired' | 'invalid';
+
+/** Confirm a newsletter subscription with the token from the confirmation email. */
+export function useConfirmNewsletter() {
+  return useMutation({
+    mutationFn: async (token: string): Promise<ConfirmResult> => {
+      const { data, error } = await supabase.rpc('confirm_newsletter', { token });
+      if (error) throw error;
+      return data === 'confirmed' || data === 'expired' ? data : 'invalid';
+    },
+  });
+}
+
 /** Turn a database/network error from a public form into a sentence a visitor can act on. */
-export function submissionErrorMessage(err: unknown) {
+export function submissionErrorMessage(err: unknown, what = 'message') {
+  const abuse = abuseErrorMessage(err, what); // flood limit reached, or the security check did not pass
+  if (abuse) return abuse;
   const e = err as { code?: string; message?: string } | null;
   if (e?.code === '22023' || e?.code === '23514') return 'Some details were not accepted. Check the form and try again.';
   if (e?.message && /fetch|network/i.test(e.message)) return 'We could not reach the server. Check your connection and try again.';

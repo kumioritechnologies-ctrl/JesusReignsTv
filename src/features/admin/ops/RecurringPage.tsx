@@ -8,7 +8,7 @@ import { formatDate, formatMoney } from '@/lib/utils';
 import { DetailList, ExportButton, NestedDialog, PanelHeading, ResultSummary, SearchField, StatusBadge, useDebouncedValue, FormErrorMessage } from './shared/components';
 import { humanize, PAGE_SIZE, todayStamp } from './shared/logic';
 import { useFinanceAction } from './finance/api';
-import { CurrencyTotals, DateRangeFields, DonationDialog, DONATION_TONES } from './finance/components';
+import { AbandonedBadge, CurrencyTotals, DateRangeFields, DonationDialog, DONATION_TONES } from './finance/components';
 import { frequencyLabel, providerLabel } from './finance/receipt';
 import {
   fetchAllSubscriptions,
@@ -37,6 +37,7 @@ function SubscriptionDetail({ sub, categoryName, onOpenDonation }: { sub: Subscr
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap gap-2">
         <StatusBadge value={current.status} tones={TONES} />
+        <AbandonedBadge at={current.status === 'cancelled' ? current.abandoned_at : null} />
         {current.cancel_requested_at && current.status !== 'cancelled' && <Badge tone="warning">Cancellation requested</Badge>}
       </div>
       <FormErrorMessage message={error} />
@@ -48,7 +49,7 @@ function SubscriptionDetail({ sub, categoryName, onOpenDonation }: { sub: Subscr
           { label: 'Category', value: categoryName },
           { label: 'Method', value: providerLabel(current.provider) },
           { label: 'Gateway reference', value: current.provider_subscription_id },
-          { label: 'Started', value: current.started_at ? formatDate(current.started_at) : 'Not yet (first payment pending)' },
+          { label: 'Started', value: current.started_at ? formatDate(current.started_at) : current.status === 'cancelled' ? 'Never (no payment was received)' : 'Not yet (first payment pending)' },
           { label: 'Last payment', value: current.last_payment_at ? formatDate(current.last_payment_at) : null },
           { label: 'Next payment due', value: current.status === 'active' && current.next_billing_date ? formatDate(current.next_billing_date) : null },
           { label: 'Failed attempts', value: current.failure_count ? String(current.failure_count) : null, hidden: !current.failure_count },
@@ -163,6 +164,7 @@ export default function RecurringPage() {
         <SelectField label="Status" className="sm:w-52" value={filters.status} onChange={(e) => set({ status: e.target.value as SubscriptionFilters['status'] })}>
           <option value="">All</option>
           <option value="cancel_requested">Cancellation requested</option>
+          <option value="abandoned">Abandoned (never paid)</option>
           {Constants.public.Enums.subscription_status.map((s) => (
             <option key={s} value={s}>
               {humanize(s)}
@@ -192,6 +194,7 @@ export default function RecurringPage() {
             const rows = await fetchAllSubscriptions(all);
             const csv = toCsv(rows, [
               { header: 'Status', value: (s) => s.status },
+              { header: 'Checkout expired at', value: (s) => s.abandoned_at },
               { header: 'Donor name', value: (s) => s.donor_name },
               { header: 'Donor email', value: (s) => s.donor_email },
               { header: 'Amount', value: (s) => (s.amount_cents / 100).toFixed(2) },
@@ -234,6 +237,8 @@ export default function RecurringPage() {
                 {/* On a phone the status column is hidden; show it here instead. */}
                 <div className="mt-1.5 flex flex-wrap gap-1 md:hidden">
                   <StatusBadge value={s.status} tones={TONES} />
+                <AbandonedBadge at={s.status === 'cancelled' ? s.abandoned_at : null} />
+                  <AbandonedBadge at={s.status === 'cancelled' ? s.abandoned_at : null} />
                   {s.cancel_requested_at && s.status !== 'cancelled' && <Badge tone="warning">Cancel requested</Badge>}
                 </div>
               </div>
@@ -255,6 +260,7 @@ export default function RecurringPage() {
             cell: (s) => (
               <div className="flex flex-col items-start gap-1">
                 <StatusBadge value={s.status} tones={TONES} />
+                <AbandonedBadge at={s.status === 'cancelled' ? s.abandoned_at : null} />
                 {s.cancel_requested_at && s.status !== 'cancelled' && <Badge tone="warning">Cancel requested</Badge>}
               </div>
             ),

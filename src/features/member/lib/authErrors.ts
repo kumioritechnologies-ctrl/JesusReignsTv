@@ -55,6 +55,8 @@ export function authErrorMessage(err: unknown, fallback = 'Something went wrong.
   if (isInvalidCredentials(err)) return 'That email and password do not match. Check them and try again.';
   if (isEmailNotConfirmed(err)) return 'Please confirm your email address first. We can send the link again.';
   switch (code) {
+    case 'captcha_failed':
+      return 'The security check did not pass. Please complete it again, then try once more.';
     case 'weak_password':
       return weakPasswordMessage(e);
     case 'same_password':

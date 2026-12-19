@@ -22,6 +22,7 @@ const PUBLIC_ROUTES: Array<{ path: string; heading: string | RegExp }> = [
   { path: '/terms', heading: 'Terms and Conditions' },
   { path: '/donation-policy', heading: 'Donation Policy' },
   { path: '/newsletter/unsubscribe', heading: 'This unsubscribe link is incomplete' },
+  { path: '/newsletter/confirm', heading: 'This confirmation link does not work' },
   { path: '/watch', heading: 'Watch' },
   { path: '/events', heading: 'Events' },
   { path: '/prayer', heading: /prayer/i },
@@ -31,12 +32,14 @@ const PUBLIC_ROUTES: Array<{ path: string; heading: string | RegExp }> = [
   { path: '/give', heading: /give/i },
   { path: '/give/return', heading: 'We could not find that gift' },
   { path: '/give/cancelled', heading: 'Your gift was not completed' },
+  { path: '/give/manage', heading: /link/i },
   { path: '/membership', heading: /membership/i },
   { path: '/join', heading: /join/i },
   { path: '/login', heading: 'Welcome back' },
   { path: '/forgot-password', heading: 'Reset your password' },
   { path: '/reset-password', heading: 'This reset link has expired' },
   { path: '/auth/confirm', heading: 'We could not confirm this link' },
+  { path: '/invitation', heading: 'This invitation link cannot be used' },
 ];
 
 /** Unique long, unbreakable word: the kind of title that pushes layouts sideways. */

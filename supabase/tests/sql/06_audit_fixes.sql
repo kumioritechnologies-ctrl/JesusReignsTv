@@ -102,6 +102,10 @@ select tests.throws($$insert into public.newsletter_subscribers (email) values (
                     'anon direct insert refused (no 23505 membership oracle)', '42501');
 select public.subscribe_newsletter('audit-nl@example.test', 'Victim');
 reset role;
+-- (double opt-in, migration 20261220110001: the address owner confirms with the emailed link)
+select tests.eq(public.confirm_newsletter((select payload ->> 'confirm_token' from public.email_outbox
+                                            where template_key = 'newsletter_confirm' and recipient_email = 'audit-nl@example.test')),
+                'confirmed', 'the owner confirms the sign-up');
 select tests.login('member_a');
 set local role authenticated;
 select tests.throws($$insert into public.newsletter_subscribers (email) values ('audit-nl@example.test')$$,
@@ -112,6 +116,8 @@ set local role authenticated;
 select tests.lives($$insert into public.newsletter_subscribers (email, source) values ('audit-staff-added@example.test', 'admin')$$,
                    'member managers can still add a subscriber directly');
 reset role;
+select tests.ok((select status = 'pending' and confirmed_at is null from public.newsletter_subscribers where email = 'audit-staff-added@example.test'),
+                'an address added by staff is unconfirmed until its owner confirms');
 
 select public.unsubscribe_newsletter((select unsubscribe_token from public.newsletter_subscribers where email = 'audit-nl@example.test'));
 update public.newsletter_subscribers set consent_at = now() - interval '30 days' where email = 'audit-nl@example.test';

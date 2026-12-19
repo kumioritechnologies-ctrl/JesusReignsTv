@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, ButtonLink, FormMessage, Honeypot, SelectField, TextAreaField, TextField } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { useCaptcha } from '@/lib/captcha';
 import { registrationErrorMessage } from '../lib/errors';
 import { MAX_ATTENDEES_GUEST, maxAttendees, placesLeft, placesLeftText, type RegistrationCounts } from '../lib/registration';
 import { eventRegistrationSchema, toRegistrationInsert, type EventRegistrationValues } from '../lib/schemas';
@@ -16,6 +17,7 @@ const attendeeOptions = (max: number) => Array.from({ length: max }, (_, i) => S
 export function RegistrationForm({ eventId, eventTitle, counts }: { eventId: string; eventTitle: string; counts: RegistrationCounts | null | undefined }) {
   const { user, profile } = useAuth();
   const register_ = useRegisterForEvent();
+  const captcha = useCaptcha({ skip: !!user });
   const [done, setDone] = useState<(RegistrationResult & { email: string; people: number }) | null>(null);
 
   const {
@@ -40,11 +42,15 @@ export function RegistrationForm({ eventId, eventTitle, counts }: { eventId: str
       setDone({ status: 'registered', confirmed: false, email: values.email, people: values.attendees_count });
       return;
     }
+    const check = captcha.take();
+    if (!check.ok) return;
     try {
-      const result = await register_.mutateAsync({ row: toRegistrationInsert(eventId, values), signedIn: !!user });
+      const result = await register_.mutateAsync({ row: toRegistrationInsert(eventId, values), signedIn: !!user, captchaToken: check.token });
       setDone({ ...result, email: values.email, people: values.attendees_count });
     } catch {
       // shown below
+    } finally {
+      captcha.reset();
     }
   });
 
@@ -129,6 +135,7 @@ export function RegistrationForm({ eventId, eventTitle, counts }: { eventId: str
         {...register('notes')}
       />
       <Honeypot {...register('website')} />
+      {captcha.widget}
       {register_.isError && <FormMessage tone="error">{registrationErrorMessage(register_.error)}</FormMessage>}
       <div>
         <Button type="submit" variant="primary" size="lg" loading={busy} className="w-full sm:w-fit">

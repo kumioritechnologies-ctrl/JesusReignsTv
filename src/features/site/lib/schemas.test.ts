@@ -1,4 +1,4 @@
-import { contactSchema, isBot, isUuid, newsletterSchema, nullIfEmpty, prayerSchema } from './schemas';
+import { contactSchema, isBot, isConfirmToken, isUuid, newsletterSchema, nullIfEmpty, parseEmailList, prayerSchema } from './schemas';
 
 const prayer = {
   name: '',
@@ -86,5 +86,28 @@ describe('helpers', () => {
     expect(isUuid('not-a-uuid')).toBe(false);
     expect(isUuid('')).toBe(false);
     expect(isUuid(null)).toBe(false);
+  });
+});
+
+describe('newsletter links', () => {
+  it('accepts only a 64 character lower-case hex confirmation token', () => {
+    expect(isConfirmToken('a'.repeat(64))).toBe(true);
+    expect(isConfirmToken('0123456789abcdef'.repeat(4))).toBe(true);
+    expect(isConfirmToken('A'.repeat(64))).toBe(false);
+    expect(isConfirmToken('a'.repeat(63))).toBe(false);
+    expect(isConfirmToken('a'.repeat(65))).toBe(false);
+    expect(isConfirmToken(`${'a'.repeat(63)}/`)).toBe(false);
+    expect(isConfirmToken('')).toBe(false);
+    expect(isConfirmToken(null)).toBe(false);
+  });
+
+  it('reads the list from an unsubscribe link, falling back to the newsletter', () => {
+    expect(parseEmailList('events')).toBe('events');
+    expect(parseEmailList(' Partners ')).toBe('partners');
+    expect(parseEmailList('ministry')).toBe('ministry');
+    expect(parseEmailList(null)).toBe('newsletter');
+    expect(parseEmailList('')).toBe('newsletter');
+    expect(parseEmailList('everything')).toBe('newsletter');
+    expect(parseEmailList('__proto__')).toBe('newsletter');
   });
 });

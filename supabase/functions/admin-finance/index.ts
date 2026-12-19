@@ -186,11 +186,13 @@ async function cancelSubscriptionAction(db: SupabaseClient, actorId: string, bod
 async function reprocessPaymentEvents(db: SupabaseClient, _actorId: string, body: Record<string, unknown>) {
   const eventRowId = optUuid(body.event_row_id, 'event_row_id', 'Payment event');
   if (eventRowId) {
-    const { data, error } = await db.from('payment_events').select('id, event_id, processed_at, signature_verified').eq('id', eventRowId).maybeSingle();
+    const { data, error } = await db.from('payment_events').select('id, event_id, processed_at, signature_verified, handled_at').eq('id', eventRowId).maybeSingle();
     if (error) throw error;
-    const ev = data as { event_id: string; processed_at: string | null; signature_verified: boolean } | null;
+    const ev = data as { event_id: string; processed_at: string | null; signature_verified: boolean; handled_at: string | null } | null;
     if (!ev) throw new HttpError(404, 'Payment event not found.', 'not_found');
     if (ev.processed_at) throw new HttpError(409, 'This notification has already been processed.', 'conflict');
+    // Marked as dealt with by hand (for example refunded at the gateway): applying it now could record the money twice.
+    if (ev.handled_at) throw new HttpError(409, 'This notification has been marked as handled and can no longer be retried.', 'conflict');
     if (!ev.signature_verified || ev.event_id.startsWith('rejected:')) {
       throw new HttpError(409, 'This notification failed authentication and cannot be processed.', 'conflict');
     }
@@ -199,12 +201,42 @@ async function reprocessPaymentEvents(db: SupabaseClient, _actorId: string, body
   return { ok: true, ...result };
 }
 
+/**
+ * Finance has dealt with a notification by hand (refunded at the gateway, recorded the gift another way, or
+ * decided nothing is needed). It leaves the "needs attention" list and no alert is sent for it. The note is required
+ * so the record says what was done. Nothing about the gift itself changes.
+ */
+async function markPaymentEventHandled(db: SupabaseClient, actorId: string, body: Record<string, unknown>) {
+  const id = uuid(body.event_row_id, 'event_row_id', 'Payment event');
+  const note = optStr(body.note, 'note', 1000, 'Note');
+  if (!note || note.length < 5) throw new ValidationError('Say briefly what was done about this notification (at least 5 characters).', 'note');
+  const { data, error } = await db
+    .from('payment_events')
+    .update({ handled_at: new Date().toISOString(), handled_by: actorId, handled_note: note })
+    .eq('id', id)
+    .is('handled_at', null)
+    .or('processed_at.is.null,processing_error.not.is.null')
+    // The columns named in the `or` filter must be returned too: PostgREST re-applies that filter to the result.
+    .select('id, handled_at, processed_at, processing_error')
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) {
+    const { data: ev, error: e2 } = await db.from('payment_events').select('handled_at').eq('id', id).maybeSingle();
+    if (e2) throw e2;
+    if (!ev) throw new HttpError(404, 'Payment event not found.', 'not_found');
+    if ((ev as { handled_at: string | null }).handled_at) throw new HttpError(409, 'This notification has already been marked as handled.', 'conflict');
+    throw new HttpError(409, 'This notification was processed normally and needs no attention.', 'conflict');
+  }
+  return { ok: true, event_row_id: id, handled_at: (data as { handled_at: string }).handled_at };
+}
+
 const ACTIONS = {
   record_manual_donation: recordManualDonation,
   mark_refunded: markRefunded,
   resolve_refund_request: resolveRefundRequest,
   cancel_subscription: cancelSubscriptionAction,
   reprocess_payment_events: reprocessPaymentEvents,
+  mark_payment_event_handled: markPaymentEventHandled,
 } as const;
 
 Deno.serve(handle(async (req) => {

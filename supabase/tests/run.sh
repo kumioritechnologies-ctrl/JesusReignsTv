@@ -8,7 +8,7 @@
 #
 # Env overrides:
 #   PG_BIN   (default /usr/lib/postgresql/16/bin)
-#   PG_DATA  (default /tmp/claude-0/s/230877423746/scratchpad/pgtest/data — any writable dir)
+#   PG_DATA  (default /tmp/jrtv-pgtest/data — any writable dir)
 #   PG_PORT  (default 54329; NEVER 54322, that is the dev stack)
 #
 # What it does:
@@ -26,7 +26,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
 PG_BIN="${PG_BIN:-/usr/lib/postgresql/16/bin}"
-PG_DATA="${PG_DATA:-/tmp/claude-0/s/230877423746/scratchpad/pgtest/data}"
+PG_DATA="${PG_DATA:-/tmp/jrtv-pgtest/data}"
 PG_PORT="${PG_PORT:-54329}"
 PG_SOCK="$(dirname "$PG_DATA")/sock"
 LOG_DIR="$(dirname "$PG_DATA")/logs"

@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Link } from 'react-router-dom';
 import { Button, FormMessage, Honeypot, TextAreaField, TextField } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
+import { useCaptcha } from '@/lib/captcha';
 import { contactSchema, type ContactForm as Values } from '../lib/schemas';
 import { useSingleFlightSubmit } from '../lib/singleFlight';
 import { submissionErrorMessage, useSubmitContact } from '../queries';
@@ -14,6 +15,7 @@ const defaults: Values = { full_name: '', email: '', phone: '', subject: '', mes
 export function ContactForm() {
   const { user, profile } = useAuth();
   const send = useSubmitContact();
+  const captcha = useCaptcha({ skip: !!user });
   const [sent, setSent] = useState(false);
   const doneRef = useRef<HTMLDivElement>(null);
   const {
@@ -38,12 +40,16 @@ export function ContactForm() {
   }, [sent]);
 
   const onSubmit = useSingleFlightSubmit(handleSubmit(async (values) => {
+    const check = captcha.take();
+    if (!check.ok) return;
     try {
-      await send.mutateAsync(values);
+      await send.mutateAsync({ ...values, captchaToken: check.token });
       reset(defaults);
       setSent(true);
     } catch {
       // Shown below from send.error.
+    } finally {
+      captcha.reset();
     }
   }));
 
@@ -92,6 +98,7 @@ export function ContactForm() {
         </Link>
         .
       </p>
+      {captcha.widget}
       <div aria-live="polite">{send.isError && <FormMessage tone="error">{submissionErrorMessage(send.error)}</FormMessage>}</div>
       <div>
         <Button type="submit" size="lg" loading={send.isPending}>
