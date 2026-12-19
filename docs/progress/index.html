@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jesus Reigns TV build progress</title>
+<meta name="claude:search" content="Build progress tracker for the Jesus Reigns TV website. Shows an overall progress bar, the current phase, and each workstream with its status: done, in progress or queued. A dark navy and gold status page, also called a build status board.">
+<style>
+  :root{--ink:#10131C;--ink2:#191D2A;--line:#2A3042;--ivory:#F8F7F3;--gold:#C7AA75;--mist:#A9ACB6;--green:#7FBF9A}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--ink);color:var(--ivory);font:17px/1.6 "Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+  main{max-width:860px;margin:0 auto;padding:48px 20px 80px}
+  h1{font:400 clamp(2rem,1.2rem + 3.4vw,3.2rem)/1.05 Georgia,"Times New Roman",serif;letter-spacing:-.02em;margin:0 0 8px}
+  .sub{color:var(--mist);margin:0 0 36px}
+  .overall{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:10px}
+  .pct{font:400 2.6rem/1 Georgia,serif;color:var(--gold)}
+  .now{color:var(--mist);font-size:.95rem;text-align:right}
+  .bar{height:14px;background:var(--ink2);border:1px solid var(--line);border-radius:2px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--gold);transition:width .6s cubic-bezier(.22,1,.36,1)}
+  .counts{display:flex;flex-wrap:wrap;gap:8px 22px;color:var(--mist);font-size:.9rem;margin:12px 0 44px}
+  .counts b{color:var(--ivory);font-weight:600}
+  h2{font:400 1.5rem/1.2 Georgia,serif;margin:40px 0 4px}
+  .phase-note{color:var(--mist);font-size:.92rem;margin:0 0 14px}
+  ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+  li{display:grid;grid-template-columns:1fr auto;gap:4px 16px;padding:14px 0;border-bottom:1px solid var(--line)}
+  .name{font-weight:600}
+  .what{grid-column:1/-1;color:var(--mist);font-size:.92rem}
+  .st{font-size:.82rem;font-weight:600;padding:3px 10px;border-radius:99px;white-space:nowrap;align-self:start}
+  .st.done{background:rgba(127,191,154,.16);color:var(--green)}
+  .st.doing{background:rgba(199,170,117,.18);color:var(--gold)}
+  .st.queued{background:rgba(248,247,243,.07);color:var(--mist)}
+  .st.doing::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--gold);margin-right:7px;animation:p 1.4s ease-in-out infinite}
+  @keyframes p{50%{opacity:.25}}
+  @media (prefers-reduced-motion:reduce){.st.doing::before{animation:none}.bar i{transition:none}}
+  .need{margin-top:48px;border-left:2px solid var(--gold);background:var(--ink2);padding:18px 20px}
+  .need h2{margin:0 0 8px}
+  .need ol{margin:0;padding-left:20px;color:var(--mist)}
+  .need li{display:list-item;border:0;padding:3px 0}
+  footer{margin-top:36px;color:var(--mist);font-size:.85rem}
+</style>
+</head>
+<body>
+<main>
+  <h1>Jesus Reigns TV build</h1>
+  <p class="sub">Where the build is, what is being worked on, and what is left.</p>
+
+  <div class="overall"><div class="pct" id="pct">0%</div><div class="now" id="now"></div></div>
+  <div class="bar" role="progressbar" aria-label="Overall build progress" aria-valuemin="0" aria-valuemax="100" id="bar"><i id="fill" style="width:0"></i></div>
+  <div class="counts" id="counts"></div>
+
+  <div id="phases"></div>
+
+  <section class="need">
+    <h2>Waiting on you</h2>
+    <ol id="needs"></ol>
+  </section>
+  <footer id="foot"></footer>
+</main>
+<script>
+// status: "done" | "doing" | "queued". weight = rough share of total effort.
+const UPDATED = "18 Dec 2026, 22:50 UTC";
+const NOW = "Build and testing complete. 235 end-to-end browser tests, 380 unit tests, 104 server-function tests and 658 database security checks all pass. Waiting on you: GitHub connection, a Supabase project, PayFast merchant details and real content";
+const PHASES = [
+  { title: "Phase 0: Foundations", note: "The pieces every other part depends on.", items: [
+    { name: "Project setup and tooling", what: "React, TypeScript, Tailwind, test and lint tooling installed and configured.", status: "done", weight: 2 },
+    { name: "Design system and shared components", what: "Colours, typography, buttons, form fields, dialogs, video frames, page layout.", status: "done", weight: 5 },
+    { name: "Database schema and security rules", what: "All tables, role permissions and row-level security, with 580 automated security checks passing.", status: "done", weight: 9 },
+    { name: "Local test stack", what: "Real Postgres, real sign-in server, email capture and payment-function runner for end-to-end testing.", status: "done", weight: 6 },
+    { name: "App shell, navigation and sign-in session", what: "Header, mobile menu, footer, routing, protected routes.", status: "done", weight: 4 }
+  ]},
+  { title: "Phase 1: Features", note: "Each area is built by one agent, tested by a second independent agent, then fixed.", items: [
+    { name: "Homepage and public pages", what: "Home, About, Founder, Contact, legal pages, newsletter signup, SEO and sitemap.", status: "done", weight: 9 },
+    { name: "Membership and member dashboard", what: "Register, email verification, login, password reset, profile, preferences, account deletion request.", status: "done", weight: 9 },
+    { name: "Watch / media centre", what: "Video library, search, categories, video pages, sharing, saved favourites.", status: "done", weight: 8 },
+    { name: "Partnership and payments", what: "Partner page, once-off and recurring giving, PayFast integration, webhook verification, receipts, giving history.", status: "done", weight: 12 },
+    { name: "Prayer, testimonies and events", what: "Private prayer requests, moderated testimonies, event listings, detail pages and registration.", status: "done", weight: 8 },
+    { name: "Administration panel", what: "Dashboard figures, content editing, media, events, members, giving records, moderation, exports, six staff roles.", status: "done", weight: 12 },
+    { name: "Emails and notifications", what: "Branded emails for registration, giving, failed payments, events, prayer and newsletter.", status: "done", weight: 5 }
+  ]},
+  { title: "Phase 2: Testing and hardening", note: "Nothing is called finished until it passes here.", items: [
+    { name: "End-to-end tests of every flow", what: "A real browser signs up, verifies email, watches, gives, submits prayer, registers for events and uses the admin panel.", status: "done", weight: 9 },
+    { name: "Security review", what: "Access rules, payment verification, secrets handling and input validation reviewed independently.", status: "done", weight: 4 },
+    { name: "Mobile, accessibility and performance check", what: "Phone layouts, keyboard use, contrast and page weight.", status: "done", weight: 4 },
+    { name: "Fixes and handover notes", what: "Resolve what testing finds; write deployment and go-live steps.", status: "done", weight: 4 }
+  ]}
+];
+const NEEDS = [
+  "Which payment provider to use (PayFast is being built first) and the merchant credentials.",
+  "A Supabase project to deploy the database to.",
+  "A GitHub repository so the code is saved outside this temporary build machine.",
+  "Logo, photography, YouTube channel link and the founder's biography."
+];
+
+const label = { done: "Done", doing: "In progress", queued: "Queued" };
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const all = PHASES.flatMap(p => p.items);
+const total = all.reduce((n, i) => n + i.weight, 0);
+// An item in progress counts as half done.
+const earned = all.reduce((n, i) => n + (i.status === "done" ? i.weight : i.status === "doing" ? i.weight * 0.5 : 0), 0);
+const pct = Math.round(100 * earned / total);
+document.getElementById("pct").textContent = pct + "%";
+document.getElementById("fill").style.width = pct + "%";
+document.getElementById("bar").setAttribute("aria-valuenow", pct);
+document.getElementById("now").textContent = "Now: " + NOW;
+const c = s => all.filter(i => i.status === s).length;
+document.getElementById("counts").innerHTML =
+  `<span><b>${c("done")}</b> done</span><span><b>${c("doing")}</b> in progress</span><span><b>${c("queued")}</b> queued</span><span><b>${all.length}</b> workstreams in total</span>`;
+document.getElementById("phases").innerHTML = PHASES.map(p =>
+  `<h2>${esc(p.title)}</h2><p class="phase-note">${esc(p.note)}</p><ul>` +
+  p.items.map(i => `<li><span class="name">${esc(i.name)}</span><span class="st ${i.status}">${label[i.status]}</span><span class="what">${esc(i.what)}</span></li>`).join("") +
+  `</ul>`).join("");
+document.getElementById("needs").innerHTML = NEEDS.map(n => `<li>${esc(n)}</li>`).join("");
+document.getElementById("foot").textContent = "Last updated " + UPDATED + ". This page is updated as each workstream starts and finishes; reload to see the latest.";
+</script>
+</body>
+</html>

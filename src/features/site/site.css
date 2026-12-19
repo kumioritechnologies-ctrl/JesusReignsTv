@@ -1,0 +1,60 @@
+/*
+ * Public site: the homepage hero's single page-load reveal. Nothing here runs on
+ * scroll. The global prefers-reduced-motion rule in src/styles/index.css shortens
+ * these animations to an instant for visitors who ask for less motion.
+ */
+
+@keyframes jr-hero-rise {
+  from {
+    opacity: 0;
+    transform: translateY(0.4em);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* A broadcast caption bar wipes in from its gold edge, as on-air graphics do. */
+@keyframes jr-hero-wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes jr-hero-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.jr-hero-rise {
+  animation: jr-hero-rise 1000ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--jr-delay, 0ms);
+}
+
+.jr-hero-wipe {
+  animation: jr-hero-wipe 750ms cubic-bezier(0.65, 0, 0.35, 1) both;
+  animation-delay: var(--jr-delay, 0ms);
+}
+
+.jr-hero-fade {
+  animation: jr-hero-fade 1600ms ease-out both;
+}
+
+/* Keep the headline monumental but let the whole hero, lower third included,
+   fit a laptop screen: on short viewports the size follows the height too. */
+.jr-hero-headline {
+  font-size: min(clamp(2.75rem, 1rem + 7.4vw, 7.5rem), 12.5svh);
+}
+@media (max-width: 639px) {
+  .jr-hero-headline {
+    font-size: clamp(2.75rem, 1rem + 7.4vw, 7.5rem);
+  }
+}

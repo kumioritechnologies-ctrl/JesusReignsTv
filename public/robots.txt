@@ -1,0 +1,12 @@
+# Jesus Reigns TV
+# Private areas (member dashboard, administration, sign-in links and the payment
+# return page) are not for search engines. Every page there is also marked noindex.
+User-agent: *
+Disallow: /member
+Disallow: /admin
+Disallow: /auth
+Disallow: /give/return
+Disallow: /newsletter/unsubscribe
+Allow: /
+
+# The Sitemap line is written by scripts/generate-sitemap.mjs, which knows the site's address.

@@ -1,0 +1,50 @@
+<!doctype html>
+<!--
+  Source for public/og-default.png (1200x630), the default social sharing image.
+  Rendered by render-brand-assets.mjs with Playwright. Brand tokens from tailwind.config.ts:
+  ink #10131C / #0A0C12, ivory #F8F7F3, gold #C7AA75, mist-400 #A9ACB6.
+  No photography: type on midnight, with the broadcast lower third as the one device.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<style>
+  @font-face { font-family: 'Newsreader'; src: url('{{NEWSREADER}}') format('woff2'); font-weight: 200 800; }
+  @font-face { font-family: 'Hanken'; src: url('{{HANKEN}}') format('woff2'); font-weight: 100 900; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1200px; height: 630px; }
+  body {
+    background: #0a0c12; color: #f8f7f3; font-family: 'Hanken', sans-serif;
+    position: relative; overflow: hidden; -webkit-font-smoothing: antialiased;
+  }
+  .brand { position: absolute; top: 64px; left: 80px; display: flex; align-items: center; gap: 16px; }
+  .mark { width: 48px; height: 48px; border: 1.5px solid rgba(199,170,117,.75); border-radius: 2px; display: flex; align-items: center; justify-content: center; }
+  .mark svg { width: 24px; height: 24px; }
+  .word { font-family: 'Newsreader', serif; font-size: 32px; letter-spacing: -0.02em; line-height: 1; }
+  .word b { font-family: 'Hanken', sans-serif; font-weight: 600; font-size: 21px; color: #c7aa75; margin-left: 4px; letter-spacing: 0; }
+  h1 {
+    position: absolute; left: 76px; top: 150px; width: 1000px;
+    font-family: 'Newsreader', serif; font-weight: 400; font-size: 112px; line-height: .94; letter-spacing: -0.02em;
+  }
+  .rule { position: absolute; left: 80px; right: 80px; bottom: 176px; height: 1px; background: rgba(248,247,243,.12); }
+  .lower-third {
+    position: absolute; left: 80px; bottom: 56px; padding: 18px 28px 18px 22px;
+    background: #191d2a; border-left: 3px solid #c7aa75; display: flex; flex-direction: column; gap: 4px;
+  }
+  .lower-third .k { font-size: 18px; font-weight: 600; color: #dcc79f; }
+  .lower-third .v { font-size: 22px; color: rgba(248,247,243,.88); }
+</style>
+</head>
+<body>
+  <div class="brand">
+    <div class="mark"><svg viewBox="0 0 16 16" fill="none" stroke="#C7AA75" stroke-width="1.6" stroke-linecap="square"><path d="M8 2v12M4.5 5.5h7"/></svg></div>
+    <div class="word">Jesus Reigns<b>TV</b></div>
+  </div>
+  <h1>THE GOSPEL TO<br />THE NATIONS.</h1>
+  <div class="rule"></div>
+  <div class="lower-third">
+    <span class="k">Jesus Reigns TV</span>
+    <span class="v">Proclaiming Jesus Christ. Advancing the Kingdom. Reaching the world.</span>
+  </div>
+</body>
+</html>

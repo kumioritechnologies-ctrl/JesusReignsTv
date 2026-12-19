@@ -1,0 +1,12 @@
+# Supabase project configuration (used by `supabase` CLI on deploy and by the local dev stack).
+# verify_jwt = false is ONLY for endpoints called by a third party that cannot hold a Supabase JWT;
+# each of those authenticates its caller another way (gateway signature / shared secret).
+
+[functions.payfast-itn]
+verify_jwt = false   # PayFast server-to-server notification; authenticated by signature + source validation
+
+[functions.process-email-outbox]
+verify_jwt = false   # invoked by a scheduler; authenticated by the CRON_SECRET header
+
+[functions.dev-mock-gateway]
+verify_jwt = false   # DEV ONLY mock of PayFast's hosted page (browser form POST, no JWT). Refuses to run unless PAYFAST_MODE=mock; never deploy. Added by payments engineer.
