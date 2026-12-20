@@ -54,7 +54,7 @@ function VideoDetail({ video }: { video: Video }) {
       <div className="surface-dark pb-14 pt-24 md:pb-20 md:pt-32">
         <Container>
           <div className="mx-auto max-w-5xl">
-            <VideoPlayer video={toVideoSummary(video)} />
+            <VideoPlayer video={toVideoSummary(video)} immediate />
 
             <div className="mt-10 grid gap-10 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
               <div>
