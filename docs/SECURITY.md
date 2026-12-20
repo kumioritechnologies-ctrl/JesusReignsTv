@@ -383,3 +383,20 @@ Nothing is shown, and no third-party script is requested, unless the website is 
   environment, and Supabase Auth CAPTCHA was never switched on (the local auth server has it off). The tests use a
   stand-in for Cloudflare's script and a fake HTTP client. Check the whole path once on staging (DEPLOYMENT.md §13).
 - `create-checkout` (giving) is not behind the CAPTCHA; it keeps its own rate limit.
+
+## Live security checks (20 December 2026)
+
+Seven checks were run against the live site with two temporary member accounts (deleted afterwards): row-level security on
+every table, read and write probes as a visitor and as a member, staff-only database functions and Edge Functions, a forged
+PayFast notification, storage access, secrets in the built files and in git history, response headers and `npm audit`.
+Script injection was tested on the local stack (same code) so that no payload was stored in the live database.
+
+- **Found and fixed:** `has_role()` and `has_any_role()` answered about any account id, so a caller who knew an id could learn
+  whether that account held a role. Migration `20261220140000_role_checks_only_for_self.sql` makes them answer about another
+  account only for server-side callers; test `supabase/tests/sql/12_role_checks_only_for_self.sql`.
+- **Advisor flags left as designed:** `public_testimonies` is a definer view on purpose (approved, consented rows and limited
+  columns only); helper functions are executable by `anon`/`authenticated` because the policies call them, and each checks the
+  caller itself; `pg_net` is installed in `public`.
+- **Still open:** leaked-password protection (paid plan), edge rate limits and CAPTCHA (Cloudflare account), the forged-notification
+  path answers 500 while PayFast is unconfigured (re-test after merchant details are set), and the live admin screens have only
+  been exercised on the local stack.
