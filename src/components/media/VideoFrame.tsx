@@ -62,10 +62,12 @@ export function VideoCard({ video, className, priority, meta }: { video: VideoSu
 }
 
 /**
- * The player. Shows the still first and only loads YouTube when the visitor
- * presses play — faster pages, and no third-party cookies before consent to watch.
+ * The player. In lists and on pages about something else it shows the still first and only loads YouTube when the
+ * visitor presses play. On the video's own page pass `immediate`: the visitor already chose this video, so the
+ * YouTube player is shown at once and its own play button is the only press needed (browsers often refuse to start
+ * a video with sound inside another site's frame, which made the still's play button an extra, wasted press).
  */
-export function VideoPlayer({ video, className }: { video: VideoSummary; className?: string }) {
+export function VideoPlayer({ video, className, immediate = false }: { video: VideoSummary; className?: string; immediate?: boolean }) {
   const [playing, setPlaying] = useState(false);
 
   if (!video.youtube_id) {
@@ -76,11 +78,11 @@ export function VideoPlayer({ video, className }: { video: VideoSummary; classNa
     );
   }
 
-  if (playing) {
+  if (playing || immediate) {
     return (
       <div className={cn('aspect-frame w-full overflow-hidden rounded-frame bg-ink-950', className)}>
         <iframe
-          src={youTubeEmbedUrl(video.youtube_id, true)}
+          src={youTubeEmbedUrl(video.youtube_id, !immediate)}
           title={video.title}
           className="h-full w-full"
           allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
