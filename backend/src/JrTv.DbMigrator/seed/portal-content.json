@@ -1,0 +1,554 @@
+{
+  "categories": [
+    {
+      "slug": "urgent-prophecy",
+      "name": "Urgent Prophecy",
+      "description": "Timely prophetic messages for the church and the nations.",
+      "sortOrder": 1,
+      "showOnHome": true,
+      "isActive": true
+    },
+    {
+      "slug": "prophetic-insights",
+      "name": "Prophetic Insights",
+      "description": "Teaching and prophetic insight for everyday faith.",
+      "sortOrder": 2,
+      "showOnHome": true,
+      "isActive": true
+    },
+    {
+      "slug": "special-messages",
+      "name": "Special Messages",
+      "description": "Special services, seasons and ministry broadcasts.",
+      "sortOrder": 3,
+      "showOnHome": true,
+      "isActive": true
+    },
+    {
+      "slug": "messages",
+      "name": "Messages",
+      "description": "Messages and broadcasts from Jesus Reigns TV.",
+      "sortOrder": 4,
+      "showOnHome": true,
+      "isActive": true
+    }
+  ],
+  "videos": [
+    {
+      "slug": "jesus-christ-is-king-over-the-world-christmas-special-urgent-prophecy",
+      "title": "Jesus Christ Is King Over The World | Christmas Special | URGENT PROPHECY‼️",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "SN_hwgKM2Ow",
+      "youtubeUrl": "https://www.youtube.com/watch?v=SN_hwgKM2Ow",
+      "thumbnailUrl": "https://i4.ytimg.com/vi/SN_hwgKM2Ow/hqdefault.jpg",
+      "categorySlug": "urgent-prophecy",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-12-25",
+      "isPublished": true,
+      "publishedAt": "2026-12-25T05:15:00+00:00",
+      "isFeatured": true,
+      "isPlaceholder": false
+    },
+    {
+      "slug": "the-changing-of-the-old-guard-and-the-new-world-order-urgent-prophecy",
+      "title": "The Changing Of The Old Guard And The New World Order | URGENT PROPHECY‼️",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "Oe_jkQeMfIA",
+      "youtubeUrl": "https://www.youtube.com/watch?v=Oe_jkQeMfIA",
+      "thumbnailUrl": "https://i4.ytimg.com/vi/Oe_jkQeMfIA/hqdefault.jpg",
+      "categorySlug": "urgent-prophecy",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-12-19",
+      "isPublished": true,
+      "publishedAt": "2026-12-19T13:33:56+00:00",
+      "isFeatured": false,
+      "isPlaceholder": false
+    },
+    {
+      "slug": "the-persecution-of-the-church-in-south-africa-urgent-prophecy",
+      "title": "The Persecution Of The Church in South Africa | URGENT PROPHECY ‼️",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "Tei524BMctg",
+      "youtubeUrl": "https://www.youtube.com/watch?v=Tei524BMctg",
+      "thumbnailUrl": "https://i1.ytimg.com/vi/Tei524BMctg/hqdefault.jpg",
+      "categorySlug": "urgent-prophecy",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-12-18",
+      "isPublished": true,
+      "publishedAt": "2026-12-18T07:03:30+00:00",
+      "isFeatured": false,
+      "isPlaceholder": false
+    },
+    {
+      "slug": "the-glory-of-god-rising-in-south-africa-urgent-prophecy",
+      "title": "The Glory Of God Rising In South Africa | URGENT PROPHECY ‼️",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "fbxbZWZUQQU",
+      "youtubeUrl": "https://www.youtube.com/watch?v=fbxbZWZUQQU",
+      "thumbnailUrl": "https://i3.ytimg.com/vi/fbxbZWZUQQU/hqdefault.jpg",
+      "categorySlug": "urgent-prophecy",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-12-16",
+      "isPublished": true,
+      "publishedAt": "2026-12-16T09:16:29+00:00",
+      "isFeatured": false,
+      "isPlaceholder": false
+    },
+    {
+      "slug": "the-trump-presidency-and-the-coming-awakening-urgent-prophecy",
+      "title": "The Trump Presidency And The Coming Awakening | URGENT PROPHECY ‼️",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "d2nnaVNENOs",
+      "youtubeUrl": "https://www.youtube.com/watch?v=d2nnaVNENOs",
+      "thumbnailUrl": "https://i1.ytimg.com/vi/d2nnaVNENOs/hqdefault.jpg",
+      "categorySlug": "urgent-prophecy",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-12-15",
+      "isPublished": true,
+      "publishedAt": "2026-12-15T13:55:00+00:00",
+      "isFeatured": false,
+      "isPlaceholder": false
+    },
+    {
+      "slug": "the-rising-of-new-prophetic-worshippers-prophetic-word",
+      "title": "The Rising Of New Prophetic Worshippers | Prophetic Word ‼️",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "G_xrD_9tL3s",
+      "youtubeUrl": "https://www.youtube.com/watch?v=G_xrD_9tL3s",
+      "thumbnailUrl": "https://i4.ytimg.com/vi/G_xrD_9tL3s/hqdefault.jpg",
+      "categorySlug": "prophetic-insights",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-12-14",
+      "isPublished": true,
+      "publishedAt": "2026-12-14T19:01:04+00:00",
+      "isFeatured": false,
+      "isPlaceholder": false
+    },
+    {
+      "slug": "i-will-open-up-the-windows-of-heaven-for-you-urgent-prophecy",
+      "title": "I Will Open Up The Windows Of Heaven For You | Urgent Prophecy🎷",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "Gn_UHFEVivE",
+      "youtubeUrl": "https://www.youtube.com/watch?v=Gn_UHFEVivE",
+      "thumbnailUrl": "https://i4.ytimg.com/vi/Gn_UHFEVivE/hqdefault.jpg",
+      "categorySlug": "urgent-prophecy",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-12-14",
+      "isPublished": true,
+      "publishedAt": "2026-12-14T17:00:18+00:00",
+      "isFeatured": false,
+      "isPlaceholder": false
+    },
+    {
+      "slug": "what-you-have-done-is-coming-back-to-you",
+      "title": "What You Have Done Is Coming Back To You ‼️",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "qvCD2qmYPEA",
+      "youtubeUrl": "https://www.youtube.com/watch?v=qvCD2qmYPEA",
+      "thumbnailUrl": "https://i2.ytimg.com/vi/qvCD2qmYPEA/hqdefault.jpg",
+      "categorySlug": "messages",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-12-10",
+      "isPublished": true,
+      "publishedAt": "2026-12-10T16:00:27+00:00",
+      "isFeatured": false,
+      "isPlaceholder": false
+    },
+    {
+      "slug": "the-worldwide-awakening-of-the-sons-of-god-prophetic-insights",
+      "title": "The Worldwide Awakening Of The Sons Of God | Prophetic Insights ‼️",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "JnjEafX0EAA",
+      "youtubeUrl": "https://www.youtube.com/watch?v=JnjEafX0EAA",
+      "thumbnailUrl": "https://i3.ytimg.com/vi/JnjEafX0EAA/hqdefault.jpg",
+      "categorySlug": "prophetic-insights",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-12-08",
+      "isPublished": true,
+      "publishedAt": "2026-12-08T16:30:09+00:00",
+      "isFeatured": false,
+      "isPlaceholder": false
+    },
+    {
+      "slug": "the-principles-of-kingdom-prosperity-prophetic-insights",
+      "title": "The Principles of Kingdom Prosperity | Prophetic Insights ‼️",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "u4HWwGnC0G8",
+      "youtubeUrl": "https://www.youtube.com/watch?v=u4HWwGnC0G8",
+      "thumbnailUrl": "https://i2.ytimg.com/vi/u4HWwGnC0G8/hqdefault.jpg",
+      "categorySlug": "prophetic-insights",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-12-06",
+      "isPublished": true,
+      "publishedAt": "2026-12-06T14:07:48+00:00",
+      "isFeatured": false,
+      "isPlaceholder": false
+    },
+    {
+      "slug": "the-key-to-total-victory-is-living-a-surrendered-life-special-prophetic-insights",
+      "title": "The Key To Total Victory Is Living A Surrendered Life | Special Prophetic Insights",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "syK2rBGPxhw",
+      "youtubeUrl": "https://www.youtube.com/watch?v=syK2rBGPxhw",
+      "thumbnailUrl": "https://i4.ytimg.com/vi/syK2rBGPxhw/hqdefault.jpg",
+      "categorySlug": "prophetic-insights",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-12-05",
+      "isPublished": true,
+      "publishedAt": "2026-12-05T05:59:08+00:00",
+      "isFeatured": false,
+      "isPlaceholder": false
+    },
+    {
+      "slug": "south-african-2026-local-elections-were-just-a-staged-big-fraud-urgent-prophecy",
+      "title": "South African 2026 Local Elections Were Just A Staged Big Fraud | Urgent Prophecy ‼️",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "oBrq5e23em4",
+      "youtubeUrl": "https://www.youtube.com/watch?v=oBrq5e23em4",
+      "thumbnailUrl": "https://i4.ytimg.com/vi/oBrq5e23em4/hqdefault.jpg",
+      "categorySlug": "urgent-prophecy",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-12-01",
+      "isPublished": true,
+      "publishedAt": "2026-12-01T10:33:08+00:00",
+      "isFeatured": false,
+      "isPlaceholder": false
+    },
+    {
+      "slug": "prophetic-address-about-prophet-uebert-angel-arrest-and-zimbabwe-government",
+      "title": "Prophetic Address About Prophet Uebert Angel Arrest And Zimbabwe Government ‼️",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "SWHw6G7N2WI",
+      "youtubeUrl": "https://www.youtube.com/watch?v=SWHw6G7N2WI",
+      "thumbnailUrl": "https://i4.ytimg.com/vi/SWHw6G7N2WI/hqdefault.jpg",
+      "categorySlug": "messages",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-11-25",
+      "isPublished": true,
+      "publishedAt": "2026-11-25T18:00:10+00:00",
+      "isFeatured": false,
+      "isPlaceholder": false
+    },
+    {
+      "slug": "zimbabwean-prophet-uebert-angel-arrested-by-heavily-armed-police-man-prophecy-fulfilled",
+      "title": "Zimbabwean Prophet Uebert Angel Arrested By Heavily Armed Police Man | Prophecy Fulfilled ‼️",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "kopTxLUz-v0",
+      "youtubeUrl": "https://www.youtube.com/watch?v=kopTxLUz-v0",
+      "thumbnailUrl": "https://i4.ytimg.com/vi/kopTxLUz-v0/hqdefault.jpg",
+      "categorySlug": "messages",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-11-23",
+      "isPublished": true,
+      "publishedAt": "2026-11-23T11:52:58+00:00",
+      "isFeatured": false,
+      "isPlaceholder": false
+    },
+    {
+      "slug": "the-prophetic-hour-for-the-gospel-to-spread-all-over-the-world-has-come",
+      "title": "The Prophetic Hour For The Gospel To Spread All Over The World HAs Come ‼️🎷",
+      "summary": null,
+      "description": null,
+      "youtubeVideoId": "qUVgN194MTw",
+      "youtubeUrl": "https://www.youtube.com/watch?v=qUVgN194MTw",
+      "thumbnailUrl": "https://i2.ytimg.com/vi/qUVgN194MTw/hqdefault.jpg",
+      "categorySlug": "messages",
+      "speaker": "Yamkela Joseph",
+      "recordedOn": "2026-11-22",
+      "isPublished": true,
+      "publishedAt": "2026-11-22T19:00:17+00:00",
+      "isFeatured": false,
+      "isPlaceholder": false
+    }
+  ],
+  "siteContent": [
+    {
+      "key": "home.hero",
+      "value": {
+        "headline": "Jesus Christ is King over the world.",
+        "supporting": "Prophetic teaching, ministry broadcasts and a global community of faith from Jesus Reigns TV with Yamkela Joseph.",
+        "image": "",
+        "video_url": "https://www.youtube.com/@JesusReignsTv"
+      },
+      "description": "Homepage hero section",
+      "isPlaceholder": false
+    },
+    {
+      "key": "home.vision",
+      "value": {
+        "title": "A ministry for the nations",
+        "body": "Jesus Reigns TV carries prophetic teaching and Gospel messages to the world, calling a generation to know Jesus Christ and walk in the power of the Holy Spirit.",
+        "image_url": ""
+      },
+      "description": "Home vision block",
+      "isPlaceholder": false
+    },
+    {
+      "key": "home.visionary",
+      "value": {
+        "title": "Founder & visionary",
+        "name": "Yamkela Joseph",
+        "roles": [
+          "Father",
+          "Husband",
+          "Visionary Pioneer",
+          "Apostle",
+          "Prophet"
+        ],
+        "short_bio": "Yamkela Joseph leads Jesus Reigns TV with a mandate to take the Gospel of Jesus Christ to the nations through media and ministry.",
+        "portrait_url": ""
+      },
+      "description": "Home founder summary",
+      "isPlaceholder": false
+    },
+    {
+      "key": "home.membership",
+      "value": {
+        "title": "Grow with the ministry",
+        "body": "Join the free membership to save messages, register for events and access member resources."
+      },
+      "description": "Membership callout",
+      "isPlaceholder": false
+    },
+    {
+      "key": "home.partnership",
+      "value": {
+        "title": "Partner with the vision",
+        "body": "Giving is always voluntary. Partner through prayer, service or a financial gift as the ministry takes the Gospel to the nations."
+      },
+      "description": "Partnership callout",
+      "isPlaceholder": false
+    },
+    {
+      "key": "about.ministry",
+      "value": {
+        "title": "About Jesus Reigns TV",
+        "body": "Jesus Reigns TV is a media ministry founded by Yamkela Joseph, broadcasting prophetic messages, teaching and ministry updates from South Africa to the world.",
+        "image_url": ""
+      },
+      "description": "About page content",
+      "isPlaceholder": false
+    },
+    {
+      "key": "founder.biography",
+      "value": {
+        "name": "Yamkela Joseph",
+        "roles": [
+          "Father",
+          "Husband",
+          "Visionary Pioneer",
+          "Apostle",
+          "Prophet"
+        ],
+        "story": "[Placeholder] The founder's full biography is being prepared by the ministry and can be edited in the admin panel.",
+        "calling": "[Placeholder] Calling and ministry background to be confirmed by the ministry.",
+        "ministry_journey": "[Placeholder] Ministry journey details to be confirmed by the ministry.",
+        "vision": "A ministry reaching the nations with the Gospel of Jesus Christ through media, prayer and partnership.",
+        "mandate": "[Placeholder] Mandate details to be confirmed by the ministry.",
+        "portrait_url": ""
+      },
+      "description": "Founder biography",
+      "isPlaceholder": true
+    },
+    {
+      "key": "site.contact",
+      "value": {
+        "email": "info.yamkelajoseph@gmail.com",
+        "phone": "+27 73 163 4072 / 062 278 7083",
+        "address": "",
+        "office_hours": "Office hours: 08:00–17:30"
+      },
+      "description": "Public contact details",
+      "isPlaceholder": false
+    },
+    {
+      "key": "site.social",
+      "value": {
+        "youtube": "https://www.youtube.com/channel/UCNXFDk-tUgFMMkSfLY_bnrw",
+        "facebook": "https://www.facebook.com/sfminternational",
+        "instagram": "",
+        "x": "",
+        "tiktok": ""
+      },
+      "description": "Social links",
+      "isPlaceholder": false
+    },
+    {
+      "key": "partnership.page",
+      "value": {
+        "title": "Partner with Jesus Reigns TV",
+        "intro": "Giving is always voluntary. Your partnership helps carry the Gospel of Jesus Christ to the nations through media and ministry.",
+        "non_financial_intro": "You can also partner through volunteering, professional services, equipment or sponsorship."
+      },
+      "description": "Partnership page copy",
+      "isPlaceholder": false
+    },
+    {
+      "key": "giving.eft_details",
+      "value": {
+        "enabled": false,
+        "bank_name": "First National Bank (FNB)",
+        "account_name": "Spirit Freedom Ministries",
+        "account_number": "62775994330",
+        "branch_code": "250655",
+        "reference_hint": "Use your name or email address as the payment reference."
+      },
+      "description": "Bank transfer details — confirm with the ministry before enabling",
+      "isPlaceholder": true
+    },
+    {
+      "key": "policies.privacy",
+      "value": {
+        "title": "Privacy policy",
+        "version": "1.0",
+        "adopted_on": "",
+        "text": "[Placeholder] The privacy policy is being prepared by the ministry."
+      },
+      "description": "Privacy policy",
+      "isPlaceholder": true
+    },
+    {
+      "key": "policies.terms",
+      "value": {
+        "title": "Terms of use",
+        "version": "1.0",
+        "adopted_on": "",
+        "text": "[Placeholder] The terms of use are being prepared by the ministry."
+      },
+      "description": "Terms of use",
+      "isPlaceholder": true
+    },
+    {
+      "key": "policies.donation",
+      "value": {
+        "title": "Donation policy",
+        "version": "1.0",
+        "adopted_on": "",
+        "text": "[Placeholder] The donation policy is being prepared by the ministry."
+      },
+      "description": "Donation policy",
+      "isPlaceholder": true
+    },
+    {
+      "key": "site.seo",
+      "value": {
+        "description": "Jesus Reigns TV — prophetic teaching, ministry broadcasts and community with Yamkela Joseph.",
+        "image": ""
+      },
+      "description": "Default SEO settings",
+      "isPlaceholder": false
+    }
+  ],
+  "partnershipCategories": [
+    {
+      "slug": "media-broadcast",
+      "name": "Media & Broadcast",
+      "description": "Support the media ministry and broadcasts.",
+      "sortOrder": 1,
+      "isActive": true
+    },
+    {
+      "slug": "evangelism-outreach",
+      "name": "Evangelism & Outreach",
+      "description": "Take the Gospel to communities and nations.",
+      "sortOrder": 2,
+      "isActive": true
+    },
+    {
+      "slug": "events-conference",
+      "name": "Events & Conferences",
+      "description": "Support ministry gatherings and conferences.",
+      "sortOrder": 3,
+      "isActive": true
+    },
+    {
+      "slug": "prayer",
+      "name": "Prayer",
+      "description": "Support the prayer ministry.",
+      "sortOrder": 4,
+      "isActive": true
+    },
+    {
+      "slug": "community-humanitarian",
+      "name": "Community & Humanitarian",
+      "description": "Serve people in practical ways.",
+      "sortOrder": 5,
+      "isActive": true
+    },
+    {
+      "slug": "corporate-strategic",
+      "name": "Corporate & Strategic",
+      "description": "Strategic partnership with the ministry.",
+      "sortOrder": 6,
+      "isActive": true
+    },
+    {
+      "slug": "kingdom-advancement",
+      "name": "Kingdom Advancement",
+      "description": "Advance the Kingdom of God.",
+      "sortOrder": 7,
+      "isActive": true
+    }
+  ],
+  "givingOptions": [
+    {
+      "label": "R100 gift",
+      "amountCents": 10000,
+      "currency": "ZAR",
+      "frequency": null,
+      "sortOrder": 1,
+      "isDefault": false,
+      "isActive": true
+    },
+    {
+      "label": "R250 gift",
+      "amountCents": 25000,
+      "currency": "ZAR",
+      "frequency": null,
+      "sortOrder": 2,
+      "isDefault": true,
+      "isActive": true
+    },
+    {
+      "label": "R500 gift",
+      "amountCents": 50000,
+      "currency": "ZAR",
+      "frequency": null,
+      "sortOrder": 3,
+      "isDefault": false,
+      "isActive": true
+    },
+    {
+      "label": "R1 000 gift",
+      "amountCents": 100000,
+      "currency": "ZAR",
+      "frequency": null,
+      "sortOrder": 4,
+      "isDefault": false,
+      "isActive": true
+    }
+  ],
+  "announcements": [
+    {
+      "title": "Welcome to Jesus Reigns TV",
+      "body": "Watch the latest prophetic messages, join us in prayer and stay connected with the ministry.",
+      "audience": "public",
+      "isPublished": true,
+      "isPinned": true
+    }
+  ]
+}

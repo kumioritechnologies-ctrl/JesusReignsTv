@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/JrTv.Application.Contracts/JrTv.Application.Contracts.csproj" />
+    <Project Path="src/JrTv.Application/JrTv.Application.csproj" />
+    <Project Path="src/JrTv.AuthServer/JrTv.AuthServer.csproj" />
+    <Project Path="src/JrTv.DbMigrator/JrTv.DbMigrator.csproj" />
+    <Project Path="src/JrTv.Domain.Shared/JrTv.Domain.Shared.csproj" />
+    <Project Path="src/JrTv.Domain/JrTv.Domain.csproj" />
+    <Project Path="src/JrTv.EntityFrameworkCore/JrTv.EntityFrameworkCore.csproj" />
+    <Project Path="src/JrTv.HttpApi.Host/JrTv.HttpApi.Host.csproj" />
+    <Project Path="src/JrTv.HttpApi/JrTv.HttpApi.csproj" />
+  </Folder>
+  <Folder Name="/test/">
+    <Project Path="test/JrTv.Tests/JrTv.Tests.csproj" />
+  </Folder>
+</Solution>
