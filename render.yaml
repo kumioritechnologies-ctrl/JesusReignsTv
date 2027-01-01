@@ -1,0 +1,98 @@
+services:
+  - type: web
+    name: jrtv-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/site-content
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: RUN_MIGRATIONS
+        value: "true"
+      - key: ConnectionStrings__Default
+        sync: false
+      - key: AuthServer__Authority
+        sync: false
+      - key: AuthServer__Audience
+        value: Jrtv
+      - key: AuthServer__RequireHttpsMetadata
+        value: "true"
+      - key: App__CorsOrigins
+        sync: false
+      - key: SiteUrl
+        sync: false
+      - key: PayFast__Mode
+        value: sandbox
+      - key: PayFast__MerchantId
+        sync: false
+      - key: PayFast__MerchantKey
+        sync: false
+      - key: PayFast__Passphrase
+        sync: false
+      - key: PayFast__NotifyUrl
+        sync: false
+      - key: Email__ResendApiKey
+        sync: false
+      - key: Email__From
+        sync: false
+      - key: Email__FromName
+        value: Jesus Reigns TV
+      - key: Email__SupportAddress
+        sync: false
+      - key: Email__BillingAddress
+        sync: false
+      - key: Email__DonationAddress
+        sync: false
+      - key: Storage__Root
+        value: /var/data/storage
+      - key: AdminUser__Email
+        sync: false
+      - key: AdminUser__Password
+        sync: false
+    disk:
+      name: jrtv-storage
+      mountPath: /var/data
+      sizeGB: 1
+
+  - type: web
+    name: jrtv-auth
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile.auth
+    healthCheckPath: /.well-known/openid-configuration
+    envVars:
+      - key: ASPNETCORE_ENVIRONMENT
+        value: Production
+      - key: ConnectionStrings__Default
+        sync: false
+      - key: App__SelfUrl
+        sync: false
+      - key: App__CorsOrigins
+        sync: false
+      - key: AuthServer__Authority
+        sync: false
+      - key: AuthServer__Audience
+        value: Jrtv
+      - key: AuthServer__RequireHttpsMetadata
+        value: "true"
+      - key: OpenIddict__ClientId
+        value: jrtv-web
+      - key: OpenIddict__RedirectUri
+        sync: false
+      - key: OpenIddict__PostLogoutRedirectUri
+        sync: false
+      - key: OpenIddict__Scope
+        value: jrtv_api
+      - key: OpenIddict__SigningCertificate__Base64
+        sync: false
+      - key: OpenIddict__SigningCertificate__Password
+        sync: false
+      - key: OpenIddict__EncryptionCertificate__Base64
+        sync: false
+      - key: OpenIddict__EncryptionCertificate__Password
+        sync: false
+      - key: AdminUser__Email
+        sync: false
+      - key: AdminUser__Password
+        sync: false
